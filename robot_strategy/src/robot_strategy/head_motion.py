@@ -2,12 +2,19 @@
 import math
 
 
+HEAD_ACTIONS = ('nod', 'shake', 'center', 'look_at_cards', 'think', 'celebrate')
+
+
 def trajectory(action, start, amplitude=5.0, seconds=1.5, hz=50):
-    if action not in ('nod', 'shake', 'center'):
+    return [point for segment in segments(action, start, amplitude, seconds, hz) for point in segment]
+
+
+def segments(action, start, amplitude, seconds, hz=50, *, lively=False, card_target=None):
+    if action not in HEAD_ACTIONS:
         raise ValueError('未知动作')
     # 回正单独允许从 ±30 度以内起步；普通动作仍要求 ±15 度。
     # 这些是示例操作边界，不是厂商标定的机械极限。
-    limit = 30 if action == 'center' else 15
+    limit = 30 if action in ('center', 'look_at_cards') else 15
     if len(start) != 2 or not all(math.isfinite(x) and abs(x) <= limit for x in start):
         raise ValueError('起始头部角超出本示例范围，须现场核查')
     max_amplitude = 20 if action == 'shake' else 15
@@ -15,21 +22,42 @@ def trajectory(action, start, amplitude=5.0, seconds=1.5, hz=50):
         raise ValueError('幅度超出本动作的试验范围')
     if not math.isfinite(seconds) or not 1 <= seconds <= 5 or hz != 50:
         raise ValueError('每段 1～5 秒，固定 50 Hz')
+    start = tuple(start)
+    yaw, pitch = start
     if action == 'center':
         # 三次平滑插值的峰值速度不超过 7.5 度/秒，且至少三秒。
-        seconds = max(3., max(abs(x) for x in start) / 5.)
-    targets = {'nod': [(start[0], start[1] + amplitude), tuple(start)],
-               'shake': [(start[0] + amplitude, start[1]),
-                         (start[0] - amplitude, start[1]), tuple(start)],
-               'center': [(0.0, 0.0)]}[action]
-    if any(abs(point[0]) > 30 or abs(point[1]) > 20 for point in targets):
+        waypoints = [((0., 0.), max(3., max(map(abs, start)) / 5.))]
+    elif action == 'look_at_cards':
+        if card_target is None or len(card_target) != 2:
+            raise ValueError('请提供现场标定的牌区水平角与俯仰角')
+        duration = max(seconds, max(abs(a - b) for a, b in zip(start, card_target)) / 15.)
+        waypoints = [(tuple(card_target), duration)]
+    elif action == 'think':
+        glance = (yaw + (-8. if yaw > 0 else 8.), pitch + 5.)
+        waypoints = [(glance, 0.65), (glance, 0.45), (start, 0.7)]
+    elif action == 'celebrate':
+        waypoints = [((yaw, pitch - 12.), 0.65), ((yaw, pitch - 4.), 0.45),
+                     ((yaw, pitch - 9.), 0.4), (start, 0.65)]
+    elif lively and action == 'nod':
+        waypoints = [((yaw, pitch + 14.), 0.65), (start, 0.6),
+                     ((yaw, pitch + 9.), 0.5), (start, 0.55)]
+    elif lively and action == 'shake':
+        waypoints = [((yaw + 13., pitch), 0.6), ((yaw - 13., pitch), 0.95),
+                     ((yaw + 8., pitch), 0.75), (start, 0.55)]
+    elif action == 'nod':
+        waypoints = [((yaw, pitch + amplitude), seconds), (start, seconds)]
+    else:
+        waypoints = [((yaw + amplitude, pitch), seconds), ((yaw - amplitude, pitch), seconds), (start, seconds)]
+    if any(not math.isfinite(y) or not math.isfinite(p) or abs(y) > 30 or abs(p) > 20
+           for (y, p), _ in waypoints):
         raise ValueError('目标角超出本示例水平 ±30 度、俯仰 ±20 度边界')
-    result = []
     previous = start
-    for target in targets:
-        for step in range(1, int(seconds * hz) + 1):
-            t = step / int(seconds * hz)
+    for target, duration in waypoints:
+        count = round(duration * hz) if lively or action in ('think', 'celebrate', 'look_at_cards') else int(duration * hz)
+        path = []
+        for step in range(1, count + 1):
+            t = step / count
             smooth = t * t * (3 - 2 * t)
-            result.append(tuple(a + (b - a) * smooth for a, b in zip(previous, target)))
+            path.append(tuple(a + (b - a) * smooth for a, b in zip(previous, target)))
+        yield path
         previous = target
-    return result

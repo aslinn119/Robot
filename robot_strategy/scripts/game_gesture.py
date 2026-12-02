@@ -4,6 +4,7 @@ import argparse
 import ast
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -19,6 +20,24 @@ EXPRESSIONS = {
     'lose': ('bow', 4100, '败局使用手摆示教鞠躬'),
 }
 DEMO_SHA256 = '2904b20f36859847d0b2a0a65a68fbf1aebab4ace4f87f0ed13514aaeda02d5b'
+STRETCH_SHA256 = 'ca5cf2f0cb01d37f8d1486154a97ba215b6f2ca62c25dfc1f0b4b9c63475575a'
+ARM_GESTURES = {'greet': ('anthropomorphic_speech', 2500), 'win_open': ('伸展手臂.py', 2500)}
+
+
+def demo_class(source):
+    raw = source.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != DEMO_SHA256:
+        raise ValueError('DemoFrame 与已盘点版本不同，请先核对原动作')
+    return next(n for n in ast.parse(raw.decode('utf-8-sig')).body
+                if isinstance(n, ast.ClassDef) and n.name == 'DemoFrame')
+
+
+def demo_frames(cls, preset):
+    frames = next(ast.literal_eval(n.value) for n in cls.body if isinstance(n, ast.Assign)
+                  and any(isinstance(t, ast.Name) and t.id == preset for t in n.targets))
+    if not frames or any(len(f) != 3 or len(f[0]) != 22 for f in frames):
+        raise ValueError('DemoFrame 格式与全身动作入口不匹配')
+    return frames
 
 
 def expression_plan(action, source_dir, run=False):
@@ -28,15 +47,8 @@ def expression_plan(action, source_dir, run=False):
                   timeline_end_ms=duration, source=str(source), source_checked=False)
     if not run and not source.exists():
         return result
-    raw = source.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != DEMO_SHA256:
-        raise ValueError('DemoFrame 与已盘点版本不同，请先核对原动作')
-    cls = next(n for n in ast.parse(raw.decode('utf-8-sig')).body
-               if isinstance(n, ast.ClassDef) and n.name == 'DemoFrame')
-    frames = next(ast.literal_eval(n.value) for n in cls.body if isinstance(n, ast.Assign)
-                  and any(isinstance(t, ast.Name) and t.id == preset for t in n.targets))
-    if not frames or any(len(f) != 3 or len(f[0]) != 22 for f in frames):
-        raise ValueError('DemoFrame 格式与全身动作入口不匹配')
+    cls = demo_class(source)
+    frames = demo_frames(cls, preset)
     if action == 'lose':
         action = 'bow_taught'
     if action in ('bow_trial', 'bow_deeper', 'bow_lean', 'bow_brisk', 'bow_taught'):
@@ -90,6 +102,47 @@ def read_frames(source, variable):
     raise ValueError('原版动作变量不存在，不能猜测生成')
 
 
+def arm_plan(action, source_dir, run=False):
+    preset, duration = ARM_GESTURES[action]
+    source = source_dir / ('action/demo_frame.py' if action == 'greet' else preset)
+    result = dict(action=action, preset=preset, source=str(source), source_checked=False,
+                  timeline_end_ms=duration, arm_joint_ids=list(range(13, 19)))
+    if not run and not source.exists():
+        return result
+    if action == 'greet':
+        strokes = demo_frames(demo_class(source), preset)
+        base = strokes[0][0][12:18]
+        offsets = [[a - b for a, b in zip(frame[0][12:18], base)] for frame in strokes[1:-1]]
+        timings = [(750, 0), (450, 0), (450, 0)]
+        rest = (850, 0)
+        if len(offsets) != len(timings):
+            raise ValueError('讲话手势的帧数与盘点记录不同')
+    else:
+        bezier, digest = read_frames(source, 'u4f38u5c55u624bu81c2_frames')
+        if digest != STRETCH_SHA256:
+            raise ValueError('伸展手臂源码与盘点版本不同')
+        keys = [bezier[str(j)] for j in range(13, 19)]
+        offsets = [[track[0][0][1] - track[-1][0][1] for track in keys]]
+        timings = [(1000, 400)]
+        rest = (1100, 0)
+    peak = max(abs(angle) for offset in offsets for angle in offset)
+    if peak == 0 or not math.isfinite(peak):
+        raise ValueError('未提取到有效的手臂差分')
+    scale = min(1., 30. / peak)
+    stages = [(list(round(angle * scale, 2) for angle in offset), move, hold)
+              for offset, (move, hold) in zip(offsets, timings)]
+    stages.append(([0.] * 6, *rest))
+    return dict(result, source_checked=True, arm_offsets=stages)
+
+
+def arm_frames(arm_offsets, base):
+    if len(base) != 22 or not all(map(math.isfinite, base)):
+        raise ValueError('起始关节缓存不完整')
+    # SDK 仍接收 22 维目标，只有手臂目标从当前缓存发生变化。
+    return [(list(base[:12]) + [a + b for a, b in zip(base[12:18], offset)] + list(base[18:]), move, hold)
+            for offset, move, hold in arm_offsets]
+
+
 def plan(action, source_dir, cycles=2, beat_ms=500):
     if type(cycles) is not int or not 1 <= cycles <= 3:
         raise ValueError('试验次数限定 1～3 次')
@@ -129,14 +182,17 @@ def plan(action, source_dir, cycles=2, beat_ms=500):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('nod', 'shake', *EXPRESSIONS))
+    parser.add_argument('action', choices=('nod', 'shake', *EXPRESSIONS, *ARM_GESTURES))
     parser.add_argument('--source-dir', type=Path, default=Path(
         '/home/lemon/robot_ros_application/catkin_ws/src/ros_actions_node/scripts'))
     parser.add_argument('--cycles', type=int, default=2)
     parser.add_argument('--beat-ms', type=int, default=500)
     parser.add_argument('--run', action='store_true', help='现场确认后执行原版全身姿态变体')
     args = parser.parse_args()
-    if args.action in EXPRESSIONS:
+    is_arm = args.action in ARM_GESTURES
+    if is_arm:
+        result = arm_plan(args.action, args.source_dir, args.run)
+    elif args.action in EXPRESSIONS:
         result = expression_plan(args.action, args.source_dir, args.run)
     else:
         result = plan(args.action, args.source_dir, args.cycles, args.beat_ms)
@@ -145,7 +201,7 @@ def main():
         return
     # 只在显式执行时导入厂商模块；本入口应通过 timeout 限定整个进程。
     import rospy
-    from bodyhub.srv import SrvString, SrvTLSstring
+    from bodyhub.srv import SrvString, SrvTLSstring, SrvServoAllRead
     from head_action import bounded
     sys.path.insert(0, str(args.source_dir))
     from lejulib import node_initial, client_action, SetBodyhubTo_setStatus, finishsend
@@ -158,18 +214,27 @@ def main():
         status = rospy.ServiceProxy(prefix + 'GetStatus', SrvString)
         owner = rospy.ServiceProxy(prefix + 'GetMasterID', SrvTLSstring)
         current = bounded(status, 'get')
-        if bounded(owner, 'get').data not in (0, 2) or current.data not in ('preReady', 'ready', 'pause'):
+        owner_id = bounded(owner, 'get').data
+        if owner_id not in (0, 2) or current.data not in ('preReady', 'ready', 'pause'):
             raise RuntimeError('机器人状态或控制权不允许执行')
         if current.poseQueueSize or current.jointQueueSize:
             raise RuntimeError('存在其他排队动作')
-        if SetBodyhubTo_setStatus(2) is not True:
-            raise RuntimeError('未取得 ready 状态')
-        acquired = True
+        if is_arm:
+            if owner_id != 2 or current.data not in ('ready', 'pause'):
+                raise RuntimeError('请先站稳并在现场准备控制 ID 2 的会话')
+            rospy.wait_for_service(prefix + 'GetJointAngle', timeout=2)
+            angles = rospy.ServiceProxy(prefix + 'GetJointAngle', SrvServoAllRead)
+            base = bounded(angles, list(range(1, 23)), 22).getData
+            result['frames'] = arm_frames(result['arm_offsets'], base)
+        else:
+            if SetBodyhubTo_setStatus(2) is not True:
+                raise RuntimeError('未取得 ready 状态')
+            acquired = True
         started = {'status': 'started', 'action': args.action}
         if args.action in ('nod', 'shake'):
             started.update(cycles=args.cycles, beat_ms=args.beat_ms)
         print(json.dumps(started, ensure_ascii=False), flush=True)
-        if args.action in EXPRESSIONS:
+        if is_arm or args.action in EXPRESSIONS:
             client_action.action(result['frames'])
         else:
             client_action.custom_action([], result['frames'])

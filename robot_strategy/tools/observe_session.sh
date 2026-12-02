@@ -1,21 +1,32 @@
 #!/usr/bin/env bash
 cd "$(dirname "$0")" || exit 1
+if [[ ! -d robot_strategy && -d ../scripts ]]; then cd ../.. || exit 1; fi
+case "${1:-baseline}" in
+    baseline) items=(head:center head:nod head:shake game:nod game:shake game:think game:win game:lose) ;;
+    candidates) items=(head:center head:nod_lively head:shake_lively head:think head:celebrate game:greet game:win_open game:lose) ;;
+    *) echo "用法：bash robot_strategy/tools/observe_session.sh [baseline|candidates]"; exit 2 ;;
+esac
 source /opt/ros/noetic/setup.bash || exit 1
 source /home/lemon/robot_ros_application/catkin_ws/devel/setup.bash || exit 1
 set -o pipefail
 mkdir -p lab_records || exit 1
 log=$(mktemp lab_records/session-XXXXXX.log) || exit 1
 echo "记录文件 $PWD/$log"
-for item in head:center head:nod head:shake game:nod game:shake game:think game:win game:lose; do
+for item in "${items[@]}"; do
     action=${item#*:}
     script=head_action
     if [[ $item == game:* ]]; then script=game_gesture; fi
+    options=()
+    if [[ $action == *_lively ]]; then
+        action=${action%_lively}
+        options+=(--lively)
+    fi
     echo "下一项 $item。空闲时会进入 ready 姿态；game 会驱动全身，请确认站稳、有人保护、已协调控制权及停止方式。"
     read -r -p "输入 y 执行，s 跳过，其他键结束：" choice || exit 1
     echo "$item $choice" >> "$log"
     [[ $choice == s ]] && continue
     [[ $choice == y ]] || exit 0
-    if [[ $item == head:* ]]; then
+    if [[ $item == head:* || $action == greet || $action == win_open ]]; then
         prefix=/MediumSize/BodyHub
         owner=$(timeout 5 rosservice call "$prefix/GetMasterID" get) || exit 1
         status=$(timeout 5 rosservice call "$prefix/GetStatus" get) || exit 1
@@ -32,7 +43,7 @@ for item in head:center head:nod head:shake game:nod game:shake game:think game:
             printf '%s\n' "$owner" "$status" | tee -a "$log"
         fi
     fi
-    timeout --signal=INT --kill-after=5 30 python3 -u "robot_strategy/scripts/$script.py" "$action" --run 2>&1 | tee -a "$log"
+    timeout --signal=INT --kill-after=5 30 python3 -u "robot_strategy/scripts/$script.py" "$action" "${options[@]}" --run 2>&1 | tee -a "$log"
     code=$?
     echo "exit_code=$code" >> "$log"
     read -r -p "确认已停稳，记录方向、幅度、结束姿态或异常：" observation || exit 1
