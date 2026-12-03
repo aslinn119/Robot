@@ -77,9 +77,7 @@ class PlayerNetworkTests(unittest.TestCase):
     def question(self,answer):
         self.strategy()
         self.prompt()
-        self.utter('answer',answer)
-        self.prompt()
-        return self.utter('confirm')
+        return self.utter('answer',answer)
 
     def final(self):
         self.strategy('final_submit',7)
@@ -129,16 +127,17 @@ class PlayerNetworkTests(unittest.TestCase):
         self.assertEqual(self.c.public()['phase'],'waiting_question')
 
     def test_answer_count_and_duplicate(self):
-        self.register();self.strategy();self.prompt();self.utter('answer',True)
-        self.assertEqual(self.c.public()['remaining_questions'],7)
-        self.prompt()
-        (_, _),event=self.utter('confirm')
+        self.register();self.strategy();self.prompt()
+        (_, _),event=self.utter('answer',True)
         self.c.event('A',event,self.instances['A'])
         self.assertEqual(self.c.public()['remaining_questions'],6)
         self.assertEqual(len(self.c.public()['history']),1)
+        self.assertIsNone(self.c.state['pending'])
 
-    def test_cancel_answer_no_count(self):
-        self.register();self.strategy();self.prompt();self.utter('answer',False);self.prompt();self.utter('cancel')
+    def test_unclear_answer_no_count(self):
+        self.register();self.strategy();self.prompt()
+        cmd=self.take();p=cmd['payload']
+        self.done(cmd,dict(intent='unsupported',comparison=None,number=None,answer=None,pending_id=p['pending_id'],pending_version=p['pending_version'],question_id=p['question_id'],utterance='maybe',parser='rule',reason='ambiguous'))
         self.assertEqual(self.c.public()['remaining_questions'],7)
         self.assertEqual(self.c.public()['phase'],'waiting_answer')
 
@@ -196,11 +195,11 @@ class PlayerNetworkTests(unittest.TestCase):
         self.assertIsNone(self.c.public()['result']['revealed_number'])
 
     def test_cancel_exit_restores_answer_pending(self):
-        self.register();self.strategy();self.prompt();self.utter('answer',True);self.prompt()
+        self.register();self.strategy();self.prompt()
         original=self.c.public()['pending']
         self.utter('exit');self.prompt();self.utter('cancel')
         self.assertEqual(self.c.public()['pending'],original)
-        self.prompt();self.utter('confirm')
+        self.prompt();self.utter('answer',True)
         self.assertEqual(self.c.public()['remaining_questions'],6)
 
     def test_evidence_idempotence_and_permissions(self):

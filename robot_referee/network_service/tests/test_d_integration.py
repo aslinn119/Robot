@@ -45,7 +45,7 @@ class DIntegrationTests(unittest.TestCase):
                         self.assertEqual(result['comparison'],expected['kind'])
                         self.assertEqual(result['number'],expected['number'])
                         f.done(cmd,result)
-                        f.prompt();f.utter('answer',expected['answer']);f.prompt();f.utter('confirm')
+                        f.prompt();f.utter('answer',expected['answer'])
                     cmd=f.take('D','strategy')
                     result=decide(cmd['payload'])
                     self.assertEqual(result['decision'],'final_submit')

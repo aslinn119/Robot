@@ -19,6 +19,7 @@ class GameCoordinator(Coordinator):
         self.evidence = {}
         self.evidence_requests = {}
         self.exit_context = None
+        self.answer_corrections = []
 
     def create_game(self, role, body, key):
         if not isinstance(body, dict) or body.get('mode') not in ('player_hides','robot_hides'):
@@ -36,6 +37,7 @@ class GameCoordinator(Coordinator):
         self.candidate = None
         self.mismatch_count = self.capture_attempt = 0
         self.exit_context = None
+        self.answer_corrections = []
         for task in self.tasks.values():
             if task['status'] == 'queued':
                 task['status'] = 'cancelled'
@@ -82,8 +84,11 @@ class GameCoordinator(Coordinator):
             allowed = ['answer', 'pause', 'exit', 'help', 'repeat_last']
         else:
             raise ProtocolError(409, 'INVALID_PHASE')
+        editable = (not s['paused'] and s['history'] and s['final_submission'] is None and s['phase'] in ('waiting_answer', 'waiting_final_confirm') and (not p or p['kind'] == 'final_submit'))
+        if editable:
+            allowed.append('correct_answer')
         question = s['locked_question']
-        self.command('speech.listen', dict(allowed_intents=allowed, pending_id=p['pending_id'] if p else None, pending_version=p['pending_version'] if p else None, question_id=question['question_id'] if question else None, max_listen_ms=15000))
+        self.command('speech.listen', dict(allowed_intents=allowed, pending_id=p['pending_id'] if p else None, pending_version=p['pending_version'] if p else None, question_id=question['question_id'] if question else None, max_listen_ms=15000, correction_question_id=s['history'][-1]['question_id'] if editable else None))
 
     def strategy(self):
         if self.state['mode'] != 'player_hides':
@@ -177,6 +182,8 @@ class GameCoordinator(Coordinator):
 
     def player_input(self, window, r):
         fields = {'intent','comparison','number','answer','pending_id','pending_version','question_id','utterance','parser','reason'}
+        if isinstance(r, dict) and r.get('intent') == 'correct_answer':
+            fields.add('correction_question_id')
         if set(r) != fields or r['parser'] not in ('rule','qwen','manual_mock') or not isinstance(r['utterance'],str) or len(r['utterance']) > 160:
             raise ProtocolError(400, 'BAD_RESULT')
         if any(r[k] != window[k] for k in ('pending_id','pending_version','question_id')):
@@ -187,13 +194,13 @@ class GameCoordinator(Coordinator):
                 raise ProtocolError(400,'BAD_RESULT')
             self.say('请重说本次操作。','feedback','listen')
             return
-        if intent not in window['allowed_intents'] or r['comparison'] is not None or r['number'] is not None or r['reason'] is not None or (type(r['answer']) is not bool if intent == 'answer' else r['answer'] is not None):
+        if intent not in window['allowed_intents'] or r['comparison'] is not None or r['number'] is not None or r['reason'] is not None or (type(r['answer']) is not bool if intent in ('answer','correct_answer') else r['answer'] is not None):
             raise ProtocolError(400,'BAD_RESULT')
         s = self.state
         if intent in ('pause','resume'):
             self.control(intent)
         elif intent == 'help':
-            self.say('问题播完后回答是或不是，再确认回答。','feedback','listen')
+            self.say('问题播完后直接回答是或不是；更正上一题时请明确说上一题。','feedback','listen')
         elif intent == 'repeat_last':
             self.say(self.last_answer['text'] if self.last_answer else '请继续。','feedback','listen')
         elif intent == 'exit':
@@ -201,9 +208,32 @@ class GameCoordinator(Coordinator):
             self.pending('exit')
             self.say('确认退出本局吗？','confirmation','listen')
         elif intent == 'answer':
-            self.pending('answer', answer=r['answer'])
-            s['phase'] = 'waiting_answer_confirm'
-            self.say('你的回答是%s，请确认。' % ('是' if r['answer'] else '不是'),'confirmation','listen')
+            if s['phase'] != 'waiting_answer' or s['pending'] or not s['locked_question']:
+                raise ProtocolError(409, 'INVALID_PHASE')
+            s['history'].append(dict(s['locked_question'], answer=r['answer']))
+            s['remaining_questions'] -= 1
+            s['locked_question'] = None
+            self.strategy()
+        elif intent == 'correct_answer':
+            if (s['paused'] or s['final_submission'] is not None or not s['history']
+                    or s['phase'] not in ('waiting_answer', 'waiting_final_confirm')
+                    or (s['pending'] and s['pending']['kind'] != 'final_submit')):
+                raise ProtocolError(409, 'INVALID_PHASE')
+            previous = s['history'][-1]
+            if r['correction_question_id'] != window.get('correction_question_id') or r['correction_question_id'] != previous['question_id']:
+                raise ProtocolError(409, 'STALE_INPUT')
+            self.answer_corrections.append(dict(game_id=s['game_id'], question_id=previous['question_id'], old_answer=previous['answer'], answer=r['answer'], corrected_at=datetime.now().astimezone().isoformat()))
+            previous['answer'] = r['answer']
+            s['input_epoch'] += 1
+            for task in self.tasks.values():
+                if task['status'] == 'queued':
+                    task['status'] = 'cancelled'
+                elif task['status'] in ('accepted', 'running'):
+                    task['cancel_requested'] = True
+            s['pending'] = None
+            s['locked_question'] = None
+            s['phase'] = 'waiting_strategy'
+            self.say('已更正上一题，重新计算下一问。', 'feedback', 'strategy')
         elif intent == 'cancel':
             p = s['pending']
             s['pending'] = None

@@ -14,7 +14,7 @@ from .transport import ProtocolError
 class DurableCoordinator(Coordinator):
     FIELDS = ('tasks', 'receipts', 'modules', 'state', 'secret', 'seed',
               'lie_used', 'creates', 'after_say', 'last_answer', 'deadlines', 'archives',
-              'candidate', 'mismatch_count', 'capture_attempt', 'evidence', 'evidence_requests', 'exit_context', 'retired_instances', 'reset_audit', 'listen_failures')
+              'candidate', 'mismatch_count', 'capture_attempt', 'evidence', 'evidence_requests', 'exit_context', 'retired_instances', 'reset_audit', 'listen_failures', 'answer_corrections')
 
     def __init__(self, tokens, directory, clock=time.monotonic):
         super().__init__(tokens)
@@ -63,7 +63,7 @@ class DurableCoordinator(Coordinator):
         self.directory.mkdir(parents=True, exist_ok=True)
         current = None
         if self.state:
-            current = dict(state=self.state, secret=self.secret, seed=self.seed,
+            current = dict(answer_corrections=self.answer_corrections, state=self.state, secret=self.secret, seed=self.seed,
                            lie_used=self.lie_used, tasks=self.tasks, candidate=self.candidate, mismatch_count=self.mismatch_count, listen_failures=self.listen_failures,
                            receipts=[dict(source=k[0], request_id=k[1], fingerprint=v[0], response=v[1])
                                      for k, v in self.receipts.items()])

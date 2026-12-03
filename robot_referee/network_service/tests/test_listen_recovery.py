@@ -85,8 +85,8 @@ class ListenRecoveryTests(unittest.TestCase):
         prompt=self.take();self.done(prompt,{'spoken':True});cmd=self.take();p=cmd['payload']
         self.done(cmd,dict(intent='answer',comparison=None,number=None,answer=True,pending_id=p['pending_id'],pending_version=p['pending_version'],question_id=p['question_id'],utterance='yes',parser='rule',reason=None))
         self.assertEqual(self.c.listen_failures,0)
-        self.assertEqual(self.c.state['remaining_questions'],7)
-        self.assertEqual(self.c.state['pending']['kind'],'answer')
+        self.assertEqual(self.c.state['remaining_questions'],6)
+        self.assertIsNone(self.c.state['pending'])
 
     def test_retry_and_terminal_ack_roll_back_if_journal_fails(self):
         with patch('network_v1.durable.os.replace',side_effect=OSError('disk')):
