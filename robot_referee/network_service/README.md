@@ -1,3 +1,5 @@
+> 2026-12-03：已修复静默后自动暂停和暂停窗口终态被拒绝的问题。默认收音 30 秒、回传余量 5 秒，NO_SPEECH 最多提示重试两次。见 [LISTEN_RECOVERY.md](docs/LISTEN_RECOVERY.md)。
+
 > 2026-12-03：控制台支持公开验收记录导出（Markdown/CSV/JSON）及最近对局汇总。见 [PUBLIC_REPORT_EXPORT.md](docs/PUBLIC_REPORT_EXPORT.md) 和 [C_ACCEPTANCE_CHECKLIST.md](docs/C_ACCEPTANCE_CHECKLIST.md)。
 
 > 2026-12-03：新增裁判控制台，更新并重启服务后访问 `/console/`。用现有 C 令牌解锁；使用说明见 [REFEREE_CONSOLE.md](docs/REFEREE_CONSOLE.md)。

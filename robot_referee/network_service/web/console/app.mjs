@@ -67,6 +67,11 @@ function render() {
   const controls = allowedControls(state, Boolean(token) && connected && !busy && !uncertain, Boolean(viewing));
   for (const action of ['create','pause','resume','exit']) $(action).disabled = !controls[action];
   setText('action-hint', viewing ? '历史记录只读，返回当前对局后才能操作。' : !token ? '解锁操作员后可管理对局。' : !connected ? '服务离线，写操作已停止。' : uncertain ? '上次请求结果不确定，请先核对或原样重试。' : '暂停不扣次；恢复仍需服务端检查执行器状态。');
+  if (token && operator?.blocking_tasks?.length) {
+    const names = {'speech.listen':'收音','speech.say':'播报','vision.capture':'识牌','registration.confirm':'私密确认','strategy.decide':'策略','motion.execute':'动作'};
+    const summary = operator.blocking_tasks.slice(0,4).map(t => `${t.target} ${names[t.command_type] || '任务'}：${t.executor_state === 'unknown' ? '状态未知' : '执行中'}`).join('；');
+    setText('action-hint', `阻塞任务：${summary}。先等模块回报终态；无法确认时停止旧进程、核对空闲后复位对应模块。`);
+  }
   $('uncertain').hidden = !uncertain;
   if (uncertain) { setText('uncertain-text', `请求 ${uncertain.id} 的结果尚未确认。请核对当前状态，或原样重试；不要重复创建新请求。`); $('retry').disabled = busy || !connected || uncertain.serverId !== serverId || !token; }
   setText('server-instance', `服务实例 ${serverId?.slice(0,12) || '—'}`);

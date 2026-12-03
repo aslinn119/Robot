@@ -14,7 +14,7 @@ from .transport import ProtocolError
 class DurableCoordinator(Coordinator):
     FIELDS = ('tasks', 'receipts', 'modules', 'state', 'secret', 'seed',
               'lie_used', 'creates', 'after_say', 'last_answer', 'deadlines', 'archives',
-              'candidate', 'mismatch_count', 'capture_attempt', 'evidence', 'evidence_requests', 'exit_context', 'retired_instances', 'reset_audit')
+              'candidate', 'mismatch_count', 'capture_attempt', 'evidence', 'evidence_requests', 'exit_context', 'retired_instances', 'reset_audit', 'listen_failures')
 
     def __init__(self, tokens, directory, clock=time.monotonic):
         super().__init__(tokens)
@@ -25,6 +25,7 @@ class DurableCoordinator(Coordinator):
         self.archives = {}
         self.retired_instances = {}
         self.reset_audit = []
+        self.listen_failures = 0
         if self.path.exists():
             saved = json.loads(self.path.read_text(encoding='utf-8'))
             if saved.get('format') != 1:
@@ -63,7 +64,7 @@ class DurableCoordinator(Coordinator):
         current = None
         if self.state:
             current = dict(state=self.state, secret=self.secret, seed=self.seed,
-                           lie_used=self.lie_used, tasks=self.tasks, candidate=self.candidate, mismatch_count=self.mismatch_count,
+                           lie_used=self.lie_used, tasks=self.tasks, candidate=self.candidate, mismatch_count=self.mismatch_count, listen_failures=self.listen_failures,
                            receipts=[dict(source=k[0], request_id=k[1], fingerprint=v[0], response=v[1])
                                      for k, v in self.receipts.items()])
         data = dict(format=1, server_instance_id=self.instance, creates=self.creates,

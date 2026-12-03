@@ -11,7 +11,10 @@ def uuid_valid(value):
 
 
 class ManagedCoordinator(DurableCoordinator):
-    def __init__(self, tokens, directory, clock=None, enable_robot=False):
+    def __init__(self, tokens, directory, clock=None, enable_robot=False, listen_seconds=30):
+        if type(listen_seconds) is not int or not 5 <= listen_seconds <= 120:
+            raise ValueError('listen_seconds must be an integer from 5 to 120')
+        self.listen_window_ms = listen_seconds * 1000
         self.allow_robot = enable_robot
         self.motion_enabled = False
         if clock is None:
@@ -35,7 +38,34 @@ class ManagedCoordinator(DurableCoordinator):
                                        runtime_mode=m.get('runtime_mode'), capabilities=m.get('capabilities', []),
                                        active_command_ids=m.get('active_command_ids', []))
                                 for r in 'ABD' for m in [self.modules.get(r, {})]},
-                    'robot_enabled': self.allow_robot, 'motion_enabled': False}
+                    'robot_enabled': self.allow_robot, 'motion_enabled': False,
+                    'blocking_tasks': [dict(command_id=cid, game_id=t['command']['game_id'], target=t['command']['target'], command_type=t['command']['command_type'], status=t['status'], executor_state=t['executor_state'])
+                                       for cid,t in self.tasks.items() if t['status'] in ('accepted','running') or t['executor_state']=='unknown']}
+
+    def command(self, kind, payload):
+        if kind == 'speech.listen':
+            payload = dict(payload, max_listen_ms=self.listen_window_ms)
+        return super().command(kind, payload)
+
+    def enqueue(self, command):
+        if command['command_type'] == 'speech.listen':
+            command = copy.deepcopy(command)
+            command['timeout_ms'] = command['payload']['max_listen_ms'] + 5000
+        return super().enqueue(command)
+
+    def apply_result(self, command, result):
+        super().apply_result(command, result)
+        if command['command_type'] == 'speech.listen':
+            self.listen_failures = 0
+
+    def handle_failure(self, command, payload):
+        if self.state['paused']:
+            return
+        if command['command_type'] == 'speech.listen' and payload['status'] == 'failed' and (payload.get('error') or {}).get('code') == 'NO_SPEECH' and self.listen_failures < 2:
+            self.listen_failures += 1
+            self.say('没有收到回答，请在提示后再说一次。', 'feedback', 'listen')
+            return
+        super().handle_failure(command, payload)
 
     def robot_requirements(self):
         if not self.allow_robot:
@@ -64,7 +94,12 @@ class ManagedCoordinator(DurableCoordinator):
                 raise ProtocolError(400, 'BAD_REQUEST')
             if key not in self.creates and body['runtime_mode'] == 'robot':
                 self.robot_requirements()
-            return super().create_game(role, body, key)
+            def operation():
+                response, replay = super(ManagedCoordinator, self).create_game(role, body, key)
+                if not replay:
+                    self.listen_failures = 0
+                return response, replay
+            return self._transaction(operation)
 
     def heartbeat_check(self, role, event, instance):
         payload = event.get('payload')
@@ -158,7 +193,10 @@ class ManagedCoordinator(DurableCoordinator):
                 raise ProtocolError(409, 'EXECUTOR_NOT_IDLE')
             if self.state and self.state['runtime_mode'] == 'robot':
                 self.robot_requirements()
-        return super().control(action)
+        result = super().control(action)
+        if action == 'resume':
+            self.listen_failures = 0
+        return result
 
     def tick(self):
         expired = super().tick()

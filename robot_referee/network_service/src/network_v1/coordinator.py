@@ -113,8 +113,7 @@ class Coordinator(Transport):
                             self.apply_result(cmd, payload['result'])
                             result['disposition'] = 'applied'
                         else:
-                            # Fail closed: do not count, guess, or blindly retry actions.
-                            self.control('pause')
+                            self.handle_failure(cmd, payload)
                     elif event['event_type'] == 'task.started' and cmd['command_type'] == 'speech.say' and cmd['payload']['answer_id'] and getattr(self, 'motion_enabled', True):
                         aid = cmd['payload']['answer_id']
                         if not any(t['command']['command_type'] == 'motion.execute' and t['command']['payload']['answer_id'] == aid for t in self.tasks.values()):
@@ -128,6 +127,12 @@ class Coordinator(Transport):
     def current(self, event):
         if not self.state or self.state['phase'] == 'finished' or event['game_id'] != self.state['game_id'] or type(event['input_epoch']) is not int or event['input_epoch'] != self.state['input_epoch']:
             raise ProtocolError(409, 'STALE_INPUT')
+
+    def handle_failure(self, command, payload):
+        # A paused task may still report its actual completion. Do not try to
+        # pause again and roll back the terminal acknowledgement.
+        if not self.state['paused']:
+            self.control('pause')
 
     def control(self, action):
         s = self.state

@@ -106,7 +106,7 @@ POST `/api/v1/events`，C 令牌，示例为当前没有活动局时：
 | 503 CAPABILITY_UNAVAILABLE | 缺少必要能力 |
 | 503 RUNTIME_MODE_MISMATCH | A/B 使用 mock，或 D mock 混报硬件能力 |
 
-NO_SPEECH、TIMEOUT、TTS_FAILED、CAPABILITY_UNAVAILABLE、BAD_REQUEST、ASR_FAILED、PARSER_FAILED、INTERNAL_ERROR、CANCELLED 等失败回执保持原任务信封。C 接受合法失败/取消终态并暂停当前未失效的流程，不伪造完成；unsupported 成功意图继续按追问流程处理。首轮不增加自动无限重试。
+NO_SPEECH、TIMEOUT、TTS_FAILED、CAPABILITY_UNAVAILABLE、BAD_REQUEST、ASR_FAILED、PARSER_FAILED、INTERNAL_ERROR、CANCELLED 等失败回执保持原任务信封。2026-12-03 起：活动局 NO_SPEECH 最多提示重试两次，不扣次；第三次才暂停。其他设备失败仍暂停。已经暂停的窗口可正常结束，不再重复 pause 而拒绝终态；unsupported 成功意图仍按追问处理。详见 LISTEN_RECOVERY.md，不增加自动无限重试。
 
 ## 验证与边界
 
