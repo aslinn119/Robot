@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 from datetime import datetime
 from .console import asset as console_asset, CSP as CONSOLE_CSP
+from .reports import export_report, export_summary, GAME_ID as REPORT_GAME_ID
 
 OWNERS={'speech.say':('A','main'),'speech.listen':('A','main'),'vision.capture':('B','main'),'registration.confirm':('B','main'),'strategy.decide':('D','strategy'),'motion.execute':('D','motion')}
 TERMINAL={'succeeded','failed','cancelled','expired'}
@@ -113,6 +114,8 @@ def create_server(transport,port=8780,host='127.0.0.1'):
         def send_json(self,status,code,data=None,replayed=False):
             body=json.dumps({'ok':status<400,'code':code,'message':code,'replayed':replayed,'server_time':datetime.now().astimezone().isoformat(timespec='seconds'),'server_instance_id':transport.instance,'data':data or {}},ensure_ascii=False).encode('utf-8')
             self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(body)
+        def send_download(self,raw,mime,filename):
+            self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(raw)));self.send_header('Content-Disposition','attachment; filename="'+filename+'"');self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(raw)
         def do_GET(self):
             try:
                 url=urlsplit(self.path)
@@ -127,6 +130,21 @@ def create_server(transport,port=8780,host='127.0.0.1'):
                 if url.path=='/api/v1/state/public' and hasattr(transport,'public'):
                     self.send_json(200,'OK',{'state':transport.public()});return
                 parts=url.path.split('/')
+                if url.path=='/api/v1/games/export' and hasattr(transport,'game_list'):
+                    q=parse_qs(url.query)
+                    if q.get('format',['csv'])[0]!='csv':raise ProtocolError(400,'BAD_REQUEST')
+                    try: limit=int(q.get('limit',['20'])[0])
+                    except ValueError: raise ProtocolError(400,'BAD_REQUEST')
+                    with transport.lock:
+                        states=[transport.game_public(g['game_id']) for g in transport.game_list(limit)]
+                    raw,mime=export_summary(states)
+                    self.send_download(raw,mime,'roban_recent_games.csv');return
+                if len(parts)==6 and parts[1:4]==['api','v1','games'] and parts[5]=='export' and hasattr(transport,'game_public'):
+                    if not REPORT_GAME_ID.fullmatch(parts[4]):raise ProtocolError(404,'NOT_FOUND')
+                    kind=parse_qs(url.query).get('format',['json'])[0]
+                    if kind not in ('json','csv','md'):raise ProtocolError(400,'BAD_REQUEST')
+                    raw,mime=export_report(transport.game_public(parts[4]),kind)
+                    self.send_download(raw,mime,'roban_'+parts[4]+'.'+kind);return
                 if url.path=='/api/v1/games' and hasattr(transport,'game_list'):
                     try: limit=int(parse_qs(url.query).get('limit',['20'])[0])
                     except ValueError: raise ProtocolError(400,'BAD_REQUEST')

@@ -61,6 +61,8 @@ function render() {
   const result = resultText(display); $('result').hidden = !result; setText('result', result);
   $('question-rows').replaceChildren(...history.map((q,i) => makeRow([String(i+1).padStart(2,'0'),questionText(q),q.answer === true ? '是' : q.answer === false ? '不是' : '—','已确认'])));
   $('empty-history').hidden = history.length > 0;
+  $('export-game').disabled = !connected || !display?.game_id;
+  $('export-summary').disabled = !connected;
   $('back-live').hidden = !viewing;
   const controls = allowedControls(state, Boolean(token) && connected && !busy && !uncertain, Boolean(viewing));
   for (const action of ['create','pause','resume','exit']) $(action).disabled = !controls[action];
@@ -168,6 +170,27 @@ for (const role of roles) $(`reset-${role}`).addEventListener('click',async () =
 $('retry').addEventListener('click',() => { if (uncertain && uncertain.serverId === serverId) sendAttempt(uncertain); });
 $('dismiss-retry').addEventListener('click',async () => { if (await confirmAction('放弃本地重试记录','这不会撤销服务端已发生的操作。请先核对当前状态，避免再次提交同一意图。')) { uncertain = null; render(); } });
 window.addEventListener('pagehide',() => { token = ''; });
+async function downloadReport(path, filename) {
+  const abort = new AbortController();
+  const timeout = setTimeout(() => abort.abort(),10000);
+  try {
+    const response = await fetch(path,{cache:'no-store',signal:abort.signal});
+    if (!response.ok) { const error = await response.json(); throw new Error(errors[error.code] || `导出失败：${error.code || response.status}`); }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a'); link.href = url; link.download = filename;
+    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url),1000);
+    notice('公开记录已导出；模拟对局与真实设备验收需分别记录。');
+  } catch (error) { notice(error.name === 'AbortError' ? '导出超时，请稍后重试。' : error.message,'error'); }
+  finally { clearTimeout(timeout); }
+}
+$('export-game').addEventListener('click',() => {
+  const display = viewing ? archivedState : state;
+  if (!display?.game_id || !connected) return;
+  const format = $('export-format').value;
+  downloadReport(`/api/v1/games/${encodeURIComponent(display.game_id)}/export?format=${format}`,`roban_${display.game_id}.${format}`);
+});
+$('export-summary').addEventListener('click',() => { if (connected) downloadReport('/api/v1/games/export?format=csv&limit=20','roban_recent_games.csv'); });
 render(); await refresh(); await archives();
 let archivePoll = 0;
 setInterval(async () => { await refresh(); if (++archivePoll % 5 === 0) await archives(); },2000);

@@ -1,3 +1,5 @@
+> 2026-12-03：控制台支持公开验收记录导出（Markdown/CSV/JSON）及最近对局汇总。见 [PUBLIC_REPORT_EXPORT.md](docs/PUBLIC_REPORT_EXPORT.md) 和 [C_ACCEPTANCE_CHECKLIST.md](docs/C_ACCEPTANCE_CHECKLIST.md)。
+
 > 2026-12-03：新增裁判控制台，更新并重启服务后访问 `/console/`。用现有 C 令牌解锁；使用说明见 [REFEREE_CONSOLE.md](docs/REFEREE_CONSOLE.md)。
 
 > 2026-11-27：已补模块复位和 robot 模式准入，见 [MODULE_RESET_AND_ROBOT_MODE.md](docs/MODULE_RESET_AND_ROBOT_MODE.md)。首轮动作禁用。
