@@ -5,7 +5,7 @@
     "src/network_v1/durable.py": "22c7d7f811097c1e56ea06be479b2175e2f3b0116a2338478f38738ccf430bb9",
     "src/network_v1/d_strategy_adapter.py": "4dd26bc18e2b6f06e54705d64117dafd779db6992a863e132c3e68e715f631d3",
     "src/network_v1/player.py": "94362ceaff8559ad556e95301c04da1ba33868ce059d03c6d4d957f3501df28c",
-    "src/network_v1/transport.py": "41204a79c3ecfcedabb13d2f2b972352e4a8330b79096286d4e8bcdb469a0566",
+    "src/network_v1/transport.py": "b3cd036726ed4fc0fa91118d3da15ce757bd07ea5c9798e5eb78cf4b90e33205",
     "src/network_v1/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "src/vendor_d/strategy.py": "ff3c604a27645206ddd6b1bb3648725936d4875a20522d4bd2d974e76265ea7a",
     "src/vendor_d/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -18,7 +18,7 @@
     "tools/run_d_strategy_client.py": "ac9492fe10abd0c01cb19b8d47bd8d49464322e25bb720e5ad179b7dabcfe717",
     "tools/run_d_integration.py": "3a9d03524551ca0959d368b42ffa0255c189c42b419ded394b14d880be43ad0e",
     "tools/run_tests.py": "98b63f7558e109d784cb3e24dbe2936868a6f5e61252bbca709c6594636652fe",
-    "README.md": "9525c698f799babe70e6216ed05b62c298bfad137e5e820fe9b968970dec2000",
+    "README.md": "55565afcc95e19f94fe9fad05f1e53f6c99167e83f7d23be536bcd4274ad7fb7",
     "docs/HTTP_INTERFACE_V1.md": "8c28e5bc6bd82d6fee87f2788c8cce1505cbea60c1c8ea6a070feff5fde0b868",
     "docs/D_STRATEGY_INTEGRATION.md": "36a3416de2ae1420bc03902fc82991ae5f36c238df8955e6fbb2a806c6a85a05",
     "requirements.txt": "b9ec8e56e6dc745a236f5d815473490fc542ef0628375aafb93a7794d5107ec4",
@@ -35,6 +35,14 @@
     "src/network_v1/managed.py": "b2bf29f34bec373b705bc0f04ef3837b240bf128a161f9d24a33c072436dde34",
     "tests/test_managed.py": "597a4e7d6fa1be62f49f13003b119c6268e39bbc09fc1dcdd8db0e7b8b6e7290",
     "docs/MODULE_RESET_AND_ROBOT_MODE.md": "f241e2653010408330b3e7971721b1189fe276da107a9334c7d9e42531c0db33",
-    "tools/manage_module.py": "6eeeffb24e7d4ca043eca773d5acde7616c9e95df295c6c83539f9960641f60f"
+    "tools/manage_module.py": "6eeeffb24e7d4ca043eca773d5acde7616c9e95df295c6c83539f9960641f60f",
+    "src/network_v1/console.py": "ec19d43cedae7de9639272bab369e6d4fa9367f97182c285ac9e9b67ad11f911",
+    "web/console/index.html": "6fd834e8bd74912973b25fa7cd347baf82e9d0be6227fa75226106ae4dfe15e8",
+    "web/console/style.css": "331c98d81b9ca47e2d077e9590d3e44e59d18d5a5699bd024ccc0c4a7a4c6dd3",
+    "web/console/model.mjs": "e0d68d514af959261b9257d160543f1ec39b221344920279b0fa32fedd8ec9bc",
+    "web/console/app.mjs": "695ffd8524e03dc06f5fe6e053d042ce807f270e90fe81a54c2febab2e755c39",
+    "tests/test_console.py": "1dc8a4e6c0b6d900e0716491931295ebbf541b1b383b20aacc595638b4029616",
+    "tests/console_model.test.mjs": "8c45ba3ba3838d6a73b5fcd47fbf92df63168a62545c8d6a111df6867ad0b7b5",
+    "docs/REFEREE_CONSOLE.md": "d6bbdb3e356a24f8d213e6b9cd10af531d86f3127903b1e9996b35ac58e4805e"
   }
 }

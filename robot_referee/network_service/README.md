@@ -1,3 +1,5 @@
+> 2026-12-03：新增裁判控制台，更新并重启服务后访问 `/console/`。用现有 C 令牌解锁；使用说明见 [REFEREE_CONSOLE.md](docs/REFEREE_CONSOLE.md)。
+
 > 2026-11-27：已补模块复位和 robot 模式准入，见 [MODULE_RESET_AND_ROBOT_MODE.md](docs/MODULE_RESET_AND_ROBOT_MODE.md)。首轮动作禁用。
 
 > 当前卡牌规则与 D 新版统一策略已更新，联调前必读 [CARD_GAME_RULES.md](docs/CARD_GAME_RULES.md)。机器人猜牌先盲猜、最后揭牌；玩家猜牌先让机器人识牌记住。旧进程需要结束旧局后重启才生效。

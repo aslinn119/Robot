@@ -7,6 +7,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 from datetime import datetime
+from .console import asset as console_asset, CSP as CONSOLE_CSP
 
 OWNERS={'speech.say':('A','main'),'speech.listen':('A','main'),'vision.capture':('B','main'),'registration.confirm':('B','main'),'strategy.decide':('D','strategy'),'motion.execute':('D','motion')}
 TERMINAL={'succeeded','failed','cancelled','expired'}
@@ -115,6 +116,13 @@ def create_server(transport,port=8780,host='127.0.0.1'):
         def do_GET(self):
             try:
                 url=urlsplit(self.path)
+                if url.path in ('/', '/console'):
+                    self.send_response(302);self.send_header('Location','/console/');self.send_header('Content-Length','0');self.end_headers();return
+                if url.path.startswith('/console/'):
+                    found=console_asset(url.path)
+                    if found is None:raise ProtocolError(404,'NOT_FOUND')
+                    raw,mime=found
+                    self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(raw)));self.send_header('Cache-Control','no-store');self.send_header('Content-Security-Policy',CONSOLE_CSP);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.end_headers();self.wfile.write(raw);return
                 if url.path=='/api/v1/health':self.send_json(200,'OK',transport.health());return
                 if url.path=='/api/v1/state/public' and hasattr(transport,'public'):
                     self.send_json(200,'OK',{'state':transport.public()});return
