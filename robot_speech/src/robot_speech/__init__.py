@@ -45,7 +45,7 @@ from .ports import (
     WindowAttribution,
 )
 from .probe import ProbeRecorder
-from .simulated_devices import ScriptedInput, SimulatedSpeaker
+from .simulated_devices import QueueInput, ScriptedInput, SimulatedSpeaker
 from .speech_commands import (
     SpeechListenHandler,
     SpeechSayHandler,
@@ -103,6 +103,7 @@ __all__ = [
     "PlaybackStatus",
     "ProbeRecorder",
     "ProtocolError",
+    "QueueInput",
     "RefereeHttpError",
     "RejectReason",
     "SIMULATED_DATA_NOTICE",

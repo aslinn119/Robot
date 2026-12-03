@@ -36,7 +36,7 @@ import queue
 import sys
 import threading
 import time
-from typing import Callable, Iterator, Optional
+from typing import Callable, Dict, Iterator, Optional, Tuple
 
 # 让 `python3 scripts/speech_node.py` 在模块根目录下也能找到包。
 # 本目录没有 package.xml / setup.py，所以不能依赖 ROS 的包解析。
@@ -57,9 +57,12 @@ from robot_speech import (  # noqa: E402
 )
 
 try:  # 厂商服务类型；离线环境没有这个包
-    from ros_AIUI_node.srv import textToSpeak
+    from ros_AIUI_node.srv import SrvWakeupMute, textToSpeak
+    from std_srvs.srv import Empty as EmptySrv
 except ImportError:  # pragma: no cover - 只会在非机器人环境触发
+    SrvWakeupMute = None  # type: ignore[assignment]
     textToSpeak = None  # type: ignore[assignment]
+    EmptySrv = None  # type: ignore[assignment]
 
 
 class RosSpeaker:
@@ -295,6 +298,9 @@ class RosInput:
         log: Optional[EventLog] = None,
         attribution: WindowAttribution = WindowAttribution.ARRIVAL,
         clock: Callable[[], float] = time.monotonic,
+        auto_record: bool = True,
+        wakeup_mute_service: str = "/aiui/wakeup_mute",
+        stop_recording_service: str = "/aiui/stop_recording",
     ) -> None:
         self._queue: "queue.Queue[tuple]" = queue.Queue()
         self._provider = window_key_provider
@@ -304,7 +310,146 @@ class RosInput:
         self._attribution = attribution
         self._clock = clock
         self._sequence = 0
+        self._auto_record = auto_record
+        self.device_degraded = False
+        self._state_lock = threading.Lock()
+        self._inflight_start: Optional[threading.Thread] = None
+        self._wakeup_mute = (
+            rospy.ServiceProxy(wakeup_mute_service, SrvWakeupMute)
+            if auto_record and wakeup_mute_service and SrvWakeupMute is not None
+            else None
+        )
+        self._stop_recording = (
+            rospy.ServiceProxy(stop_recording_service, EmptySrv)
+            if auto_record and stop_recording_service and EmptySrv is not None
+            else None
+        )
         rospy.Subscriber(topic, String, self._on_message)
+
+    def _call_with_timeout(self, fn: Callable[[], object], timeout: float) -> Tuple[bool, Optional[str]]:
+        outcome: Dict[str, Optional[str]] = {"ok": None, "err": None}
+
+        def _worker() -> None:
+            try:
+                fn()
+                outcome["ok"] = "1"
+            except Exception as exc:
+                outcome["err"] = f"{type(exc).__name__}: {exc}"
+
+        thread = threading.Thread(target=_worker, daemon=True)
+        thread.start()
+        thread.join(max(0.05, timeout))
+        if thread.is_alive():
+            return False, f"timeout>{timeout:.1f}s"
+        if outcome["ok"] is None:
+            return False, outcome["err"] or "unknown_error"
+        return True, None
+
+    def start_listening(self, timeout: float = 2.0) -> bool:
+        """收音窗口开始前自动触发静音唤醒开麦；超时保留设备不确定状态并跟踪后台调用。"""
+        if self._wakeup_mute is None:
+            return True
+        with self._state_lock:
+            if self._inflight_start is not None and self._inflight_start.is_alive():
+                self.device_degraded = True
+                return False
+            if self.device_degraded:
+                return False
+
+        abandoned = threading.Event()
+        outcome: Dict[str, Optional[str]] = {"ok": None, "err": None}
+
+        def _worker() -> None:
+            try:
+                self._wakeup_mute(need_to_play_reply=False)
+                outcome["ok"] = "1"
+            except Exception as exc:
+                outcome["err"] = f"{type(exc).__name__}: {exc}"
+            finally:
+                with self._state_lock:
+                    is_abandoned = abandoned.is_set()
+                    if not is_abandoned:
+                        self._inflight_start = None
+                if is_abandoned:
+                    self._finish_late_start(succeeded=(outcome["ok"] is not None), timeout=timeout)
+
+        thread = threading.Thread(target=_worker, daemon=True)
+        with self._state_lock:
+            self._inflight_start = thread
+        thread.start()
+        thread.join(max(0.05, timeout))
+
+        with self._state_lock:
+            timed_out = self._inflight_start is thread and thread.is_alive()
+            if timed_out:
+                abandoned.set()
+                self.device_degraded = True
+
+        if timed_out:
+            rospy.logwarn("开启录音服务超时（>%.1fs），设备状态不确定，禁止新录音", timeout)
+            if self._log is not None:
+                self._log.emit("input.recording", result="start_timeout_uncertain", data={"timeout": timeout})
+            return False
+
+        thread.join()
+
+        with self._state_lock:
+            self._inflight_start = None
+        if outcome["ok"] is not None:
+            if self._log is not None:
+                self._log.emit("input.recording", result="started")
+            return True
+        rospy.logwarn("开启录音服务调用失败: %s", outcome["err"])
+        if self._log is not None:
+            self._log.emit("input.recording", result="start_failed", data={"detail": outcome["err"]})
+        return False
+
+    def _finish_late_start(self, *, succeeded: bool, timeout: float) -> None:
+        """后台超时的开麦调用最终返回后（无论成功或抛异常），都必须补一次停麦确认才能解除降级。"""
+        if self._stop_recording is not None:
+            ok, err = self._call_with_timeout(lambda: self._stop_recording(), timeout)
+            with self._state_lock:
+                self._inflight_start = None
+                self.device_degraded = not ok
+            if ok:
+                if self._log is not None:
+                    self._log.emit(
+                        "input.recording",
+                        result="late_start_stopped",
+                        data={"start_succeeded": succeeded},
+                    )
+            else:
+                rospy.logwarn("迟到开麦后的停止录音失败: %s", err)
+                if self._log is not None:
+                    self._log.emit("input.recording", result="stop_failed", data={"detail": err})
+            return
+        with self._state_lock:
+            self._inflight_start = None
+            self.device_degraded = True
+
+    def stop_listening(self, timeout: float = 2.0) -> bool:
+        """收音窗口结束后自动停止录音（带超时保护）；若开麦仍在后台未结束，保持降级。"""
+        with self._state_lock:
+            inflight = self._inflight_start is not None and self._inflight_start.is_alive()
+        if inflight:
+            self.device_degraded = True
+            return False
+        if self._stop_recording is None:
+            return True
+        ok, err = self._call_with_timeout(lambda: self._stop_recording(), timeout)
+        if ok:
+            with self._state_lock:
+                if self._inflight_start is None or not self._inflight_start.is_alive():
+                    self.device_degraded = False
+            if self._log is not None:
+                self._log.emit("input.recording", result="stopped")
+            return True
+        with self._state_lock:
+            self.device_degraded = True
+        rospy.logwarn("停止录音服务调用失败: %s", err)
+        if self._log is not None:
+            self._log.emit("input.recording", result="stop_failed", data={"detail": err})
+        return False
 
     def _on_message(self, msg: String) -> None:
         # 关键：在回调里就把到达时刻和当时的窗口一起记下来
