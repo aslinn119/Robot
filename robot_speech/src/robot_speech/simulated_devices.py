@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import queue
 import time
 from dataclasses import replace
 from typing import Any, Callable, Iterable, Iterator, List, Optional, Sequence, Union
@@ -114,4 +115,61 @@ class ScriptedInput:
         return Utterance(text=str(item), sequence=self._poll_index)
 
 
-__all__ = ["ScriptedInput", "SimulatedSpeaker"]
+class QueueInput:
+    """线程安全的队列输入源：支持非阻塞 `poll(timeout)`，不卡死超时与取消。"""
+
+    def __init__(
+        self,
+        *,
+        drain_before_listen: bool = True,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._queue: "queue.Queue[Optional[Utterance]]" = queue.Queue()
+        self._drain = drain_before_listen
+        self._clock = clock
+        self._sequence = 0
+
+    @property
+    def drain_before_listen(self) -> bool:
+        return self._drain
+
+    def push(self, text: str, *, window_key: Optional[str] = None, captured_at: Optional[float] = None) -> None:
+        if not text:
+            return
+        self._sequence += 1
+        self._queue.put(
+            Utterance(
+                text=text,
+                window_key=window_key,
+                sequence=self._sequence,
+                captured_at=self._clock() if captured_at is None else captured_at,
+            )
+        )
+
+    def drain(self) -> int:
+        dropped = 0
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                return dropped
+            dropped += 1
+
+    def poll(self, timeout: float = 0.0) -> Optional[Utterance]:
+        try:
+            return self._queue.get(timeout=max(0.0, timeout))
+        except queue.Empty:
+            return None
+
+    def stream(self) -> Iterator[Utterance]:
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            yield item
+
+    def close(self) -> None:
+        self._queue.put(None)
+
+
+__all__ = ["QueueInput", "ScriptedInput", "SimulatedSpeaker"]

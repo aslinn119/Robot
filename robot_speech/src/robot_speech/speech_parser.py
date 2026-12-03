@@ -336,6 +336,11 @@ def parse(text: object) -> ParseResult:
             return rejected(raw, RejectReason.UNEXPECTED_QUESTION, normalized)
         return accepted(control_intent, raw, normalized)
 
+    # 4b) 显式改口：明确指向上一题，或同句先答后改
+    correction_result = _parse_correction_or_self_repair(raw, normalized, is_question)
+    if correction_result is not None:
+        return correction_result
+
     tokens = extract_numbers(normalized)
 
     if len(tokens) >= 2:
@@ -382,4 +387,102 @@ def _lookup_control_word(normalized: str) -> Optional[Intent]:
     for intent, words in _CONTROL_TABLE:
         if normalized in words:
             return intent
+    return None
+
+
+_PREV_QUESTION_MARKERS = (
+    "上一题",
+    "上一问",
+    "上一答",
+    "上题",
+    "上个问题",
+    "上一个问题",
+    "刚才那题",
+    "刚才那问",
+    "前面那题",
+    "前面那问",
+)
+
+_SELF_REPAIR_PIVOTS = (
+    "啊不对",
+    "不对",
+    "说错了",
+    "答错了",
+    "改一下",
+    "改成",
+    "改为",
+    "应该是",
+    "应该不是",
+    "其实是",
+    "其实不是",
+)
+
+_DISQUALIFYING_CORRECTION_PHRASES = (
+    "不要",
+    "别",
+    "不用",
+    "不必",
+    "不想",
+    "没说",
+    "不是说",
+    "没讲",
+    "并非",
+    "并不是",
+    "不是要",
+    "好像",
+    "可能",
+    "大概",
+    "也许",
+    "听说",
+    "有人说",
+    "别人说",
+    "你刚才说",
+    "是不是",
+    "对不对",
+    "是也不是",
+)
+
+_PREV_MARKER_ALT = "|".join(_PREV_QUESTION_MARKERS)
+_FINAL_STANCE_ALT = r"(?:不是的|不是|不对的|不对|是的|是|对的|对)"
+_PREV_CORRECTION_RE = re.compile(
+    rf"^(?:把|更正|修改|改一下)?(?:{_PREV_MARKER_ALT})"
+    rf"(?:我?(?:答错了|说错了|写错了|错了|的答案|答案))?"
+    rf"(?:改成|改为|应该|其实|就是|为)?({_FINAL_STANCE_ALT})$"
+)
+_SELF_REPAIR_RE = re.compile(
+    rf"^(?:是的|是|对的|对|不是的|不是|不对的|不对)"
+    rf".*(?:啊不对|不对|说错了|答错了|改一下|改成|改为|应该|其实)"
+    rf"({_FINAL_STANCE_ALT})$"
+)
+
+
+def _stance_to_bool(stance: str) -> bool:
+    return stance in ("是", "是的", "对", "对的")
+
+
+def _parse_correction_or_self_repair(
+    raw: str,
+    normalized: str,
+    is_question: bool,
+) -> Optional[ParseResult]:
+    has_prev = any(marker in normalized for marker in _PREV_QUESTION_MARKERS)
+    if has_prev:
+        if is_question or any(w in normalized for w in _DISQUALIFYING_CORRECTION_PHRASES):
+            return rejected(raw, RejectReason.NEGATION_AMBIGUOUS, normalized)
+        m = _PREV_CORRECTION_RE.match(normalized)
+        if m is None:
+            return rejected(raw, RejectReason.NEGATION_AMBIGUOUS, normalized)
+        conclusion = _stance_to_bool(m.group(1))
+        return accepted(Intent.CORRECT_ANSWER, raw, normalized, value=1 if conclusion else 0)
+
+    # 同句先答后改（支持无标点，如「是啊不对不是」「不是不对是」）
+    if not extract_numbers(normalized) and any(pivot in normalized for pivot in _SELF_REPAIR_PIVOTS):
+        if is_question or any(w in normalized for w in _DISQUALIFYING_CORRECTION_PHRASES):
+            return rejected(raw, RejectReason.NEGATION_AMBIGUOUS, normalized)
+        m = _SELF_REPAIR_RE.match(normalized)
+        if m is not None:
+            conclusion = _stance_to_bool(m.group(1))
+            return accepted(Intent.AFFIRM if conclusion else Intent.DENY, raw, normalized)
+        return rejected(raw, RejectReason.NEGATION_AMBIGUOUS, normalized)
+
     return None

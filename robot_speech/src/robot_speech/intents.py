@@ -26,6 +26,7 @@ class Intent(str, Enum):
     CANCEL = "CANCEL"    # 撤销尚未提交的内容
     AFFIRM = "AFFIRM"    # 肯定（是 / 对 / 嗯 / 好），含义随阶段变化
     DENY = "DENY"        # 否定（不是 / 不对），含义随阶段变化
+    CORRECT_ANSWER = "CORRECT_ANSWER"  # 明确更正上一题回答（value: 1=是, 0=不是）
     PAUSE = "PAUSE"      # 暂停
     RESUME = "RESUME"    # 继续
     EXIT = "EXIT"        # 主动退出本局（需二次确认，由裁判侧执行）

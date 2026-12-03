@@ -126,7 +126,11 @@ class HttpRefereeClient:
     def command_status(self, command_id: str) -> Dict[str, Any]:
         """查命令状态：是否取消、是否过期、剩余时间。"""
         payload = self._request("GET", f"{API_PREFIX}/commands/{command_id}")
-        return (payload.get("data") or {}).get("command") or {}
+        data = payload.get("data") or {}
+        if "status" in data or "cancel_requested" in data:
+            return data
+        cmd = data.get("command")
+        return cmd if isinstance(cmd, dict) else {}
 
     def post_event(self, event: Mapping[str, Any]) -> Dict[str, Any]:
         """POST /events。**必须原样重发同一个事件**（request_id 与内容都不变）。"""
