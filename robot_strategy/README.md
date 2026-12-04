@@ -1,5 +1,7 @@
 # 策略与行为
 
+联调时先读 [D 模块联调交接](../docs/records/2026-12-04_D_integration_status.md)，里面有 Windows 启动入口、C 对接条件及已有实测边界。
+
 负责人：D。开发分支 `feat/d-platform-strategy`。本模块包含离线容错推理、七问路径验证和头部动作示例。
 
 ## 当前证据（2026-11-19）

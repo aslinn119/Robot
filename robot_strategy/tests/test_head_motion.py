@@ -1,5 +1,5 @@
 import unittest
-from robot_strategy.head_motion import trajectory
+from robot_strategy.head_motion import segments, trajectory
 
 
 class HeadMotionTests(unittest.TestCase):
@@ -33,3 +33,20 @@ class HeadMotionTests(unittest.TestCase):
         self.assertEqual(max(p[1] for p in nod), 10.)
         self.assertEqual(len(shake), 150)
         self.assertEqual((min(p[0] for p in shake), max(p[0] for p in shake)), (-12., 12.))
+
+    def test_lively_answers_and_expressions_have_distinct_turns(self):
+        expected = {'nod': [(0, 14), (0, 0), (0, 9), (0, 0)],
+                    'shake': [(13, 0), (-13, 0), (8, 0), (0, 0)],
+                    'think': [(8, 5), (8, 5), (0, 0)],
+                    'celebrate': [(0, -12), (0, -4), (0, -9), (0, 0)]}
+        for action, turns in expected.items():
+            paths = list(segments(action, (0., 0.), 10., 1., lively=True))
+            self.assertEqual([path[-1] for path in paths], turns)
+
+    def test_card_view_holds_until_center(self):
+        paths = list(segments('look_at_cards', (4., 0.), 10., 1., card_target=(-25., 13.)))
+        self.assertEqual(paths[-1][-1], (-25., 13.))
+        self.assertEqual(trajectory('center', paths[-1][-1])[-1], (0., 0.))
+        for target in (None, (32., 0.), (0., float('nan'))):
+            with self.assertRaises(ValueError):
+                list(segments('look_at_cards', (0., 0.), 10., 1., card_target=target))
