@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""连接 C 的策略与动作队列。默认模拟，实机需显式选择 robot。"""
+"""连接 C 的策略与动作队列。实机动作需显式选择 robot。"""
 import argparse
 import os
 import sys
