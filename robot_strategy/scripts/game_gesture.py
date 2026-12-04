@@ -12,6 +12,7 @@ from pathlib import Path
 EXPRESSIONS = {
     'think': ('head_toward_face', 4000, '思考结束，抬头看向玩家再提问'),
     'win': ('snicker', 5000, '胜局后做一次偷笑动作'),
+    'win_fast': ('snicker', 4560, '胜局偷笑，复用 12 月 3 日现场通过的加快节拍'),
     'bow_taught': ('bow', 4100, '手摆示教髋部配合低头行礼'),
     'bow_brisk': ('bow', 4100, '浅屈膝配合明显低头，连贯行礼'),
     'bow_lean': ('bow', 5900, '浅屈膝、髋部前倾试验'),
@@ -20,6 +21,7 @@ EXPRESSIONS = {
     'lose': ('bow', 4100, '败局使用手摆示教鞠躬'),
 }
 DEMO_SHA256 = '2904b20f36859847d0b2a0a65a68fbf1aebab4ace4f87f0ed13514aaeda02d5b'
+WIN_FAST_TIMES_MS = (1000, 1300, 420, 420, 420, 1000)
 STRETCH_SHA256 = 'ca5cf2f0cb01d37f8d1486154a97ba215b6f2ca62c25dfc1f0b4b9c63475575a'
 ARM_GESTURES = {'greet': ('anthropomorphic_speech', 2500), 'win_open': ('伸展手臂.py', 2500)}
 
@@ -49,6 +51,11 @@ def expression_plan(action, source_dir, run=False):
         return result
     cls = demo_class(source)
     frames = demo_frames(cls, preset)
+    if action == 'win_fast':
+        if len(frames) != len(WIN_FAST_TIMES_MS):
+            raise ValueError('胜局偷笑帧数与现场节拍不匹配')
+        frames = [(pose, duration_ms, hold_ms)
+                  for (pose, _, hold_ms), duration_ms in zip(frames, WIN_FAST_TIMES_MS)]
     if action == 'lose':
         action = 'bow_taught'
     if action in ('bow_trial', 'bow_deeper', 'bow_lean', 'bow_brisk', 'bow_taught'):
