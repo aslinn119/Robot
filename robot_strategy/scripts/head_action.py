@@ -142,7 +142,8 @@ def main():
         else:
             paths = plan(args, (0., 0.))
             total = sum(map(len, paths))
-            result = {'status': 'preview_only', 'action': args.action, 'frames': total,
+            result = {'status': 'preview_only', 'trajectory_checked': True,
+                      'action': args.action, 'frames': total,
                       'duration_nominal': total / 50, 'seconds_by_segment': [len(path) / 50 for path in paths],
                       'waypoints': [path[-1] for path in paths],
                       'note': '预览从零角开始，--run 按实际缓存重新规划'}

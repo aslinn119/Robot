@@ -13,7 +13,7 @@ from .team_strategy import decide, replay_profile
 
 COMMAND_TYPES = {'strategy': 'strategy.decide', 'motion': 'motion.execute'}
 TERMINAL = {'succeeded', 'failed', 'cancelled', 'expired'}
-STALE_COMMAND = {'COMMAND_NOT_RUNNABLE', 'COMMAND_CANCELLED', 'COMMAND_EXPIRED', 'NOT_FOUND'}
+STALE_COMMAND = {'COMMAND_NOT_RUNNABLE', 'COMMAND_CANCELLED', 'COMMAND_EXPIRED', 'NOT_FOUND', 'STALE_INPUT'}
 
 
 def log(message):
@@ -36,6 +36,8 @@ class RefereeError(RuntimeError):
 
 class RefereeClient:
     def __init__(self, server, token):
+        if not token or any(not 33 <= ord(char) <= 126 for char in token):
+            raise ValueError('ROBAN_TOKEN_D 必须是 C 分配的可打印 ASCII 令牌，不能包含空白')
         self.base_url = server.rstrip('/') + '/api/v1'
         self.instance_id = uuid.uuid4().hex
         self.server_instance = None
@@ -43,6 +45,17 @@ class RefereeClient:
                         'Content-Type': 'application/json; charset=utf-8',
                         'X-Roban-Instance': self.instance_id}
         self.opener = build_opener(ProxyHandler({}))
+
+    def check(self, lanes):
+        health = self.request('/health')
+        if health.get('protocol_version') != '1.0':
+            raise RefereeError('PROTOCOL_MISMATCH')
+        for lane in lanes:
+            self.next_command(lane, wait_ms=0)
+        return health
+
+    def next_command(self, lane, *, wait_ms=500):
+        return self.request('/modules/D/commands/next?lane={}&wait_ms={}'.format(lane, wait_ms))['command']
 
     def request(self, path, payload=None, *, attempts=3, timeout=2):
         body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode('utf-8')
@@ -129,6 +142,7 @@ class DAgent:
         self.client = client
         self.mode = mode
         self.motion = motion
+        self.lanes = ('strategy',) if motion is None else tuple(COMMAND_TYPES)
         self.strategy = StrategyHandler(client)
         self.stop = threading.Event()
         self.lock = threading.Lock()
@@ -142,16 +156,17 @@ class DAgent:
             status = 'unknown' if self.unknown_motion else 'busy' if active else 'ready'
         self.client.event('module.heartbeat', dict(
             instance_id=self.client.instance_id, module_status=status, active_command_ids=active,
-            capabilities=list(COMMAND_TYPES.values()), runtime_mode=self.mode,
+            capabilities=[COMMAND_TYPES[lane] for lane in self.lanes], runtime_mode=self.mode,
         ))
 
     def run(self):
         self.client.request('/health')
         self.heartbeat()
-        workers = [threading.Thread(target=self.run_lane, args=(lane,)) for lane in COMMAND_TYPES]
+        workers = [threading.Thread(target=self.run_lane, args=(lane,)) for lane in self.lanes]
         for worker in workers:
             worker.start()
-        log('D ready: mode={} instance={} lanes=strategy,motion'.format(self.mode, self.client.instance_id))
+        log('D ready: mode={} instance={} lanes={}'.format(
+            self.mode, self.client.instance_id, ','.join(self.lanes)))
         try:
             while not self.stop.wait(2):
                 self.heartbeat()
@@ -171,7 +186,7 @@ class DAgent:
         completed = set()
         try:
             while not self.stop.is_set():
-                command = self.client.request('/modules/D/commands/next?lane=' + lane + '&wait_ms=500')['command']
+                command = self.client.next_command(lane)
                 if command is not None and command['command_id'] not in completed and not self.stop.is_set():
                     if not self.run_task(lane, command):
                         return
@@ -217,7 +232,13 @@ class DAgent:
                     outcome = self.motion(command, path, started_at)
                 else:
                     outcome = self.strategy(command)
-            self.client.event('task.result', outcome, command)
+            try:
+                self.client.event('task.result', outcome, command)
+            except RefereeError as exc:
+                if exc.code not in STALE_COMMAND:
+                    raise
+                log('D {} {}: result discarded ({})'.format(lane, cid, exc.code))
+                return True
             log('D {} {}: {}'.format(lane, cid, (outcome['error'] or {}).get('code', outcome['status'])))
             return True
         except MotionUncertain as exc:

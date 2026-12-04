@@ -2,7 +2,7 @@
 
 负责人：D。开发分支 `feat/d-platform-strategy`。本模块包含离线容错推理、七问路径验证和头部动作示例。
 
-语音和动作联动从 `scripts/d_team_agent.py` 启动。候选动作、C 侧前置条件及离线结果见 [D 实机联调预备](../docs/records/2026-12-03_D_motion_integration.md)。
+当前 C 主线的无动作实机局可从 Windows 启动 `scripts/d_team_agent.py --strategy-only`。地址用 `--server`，令牌从 `ROBAN_TOKEN_D` 读取。加 `--check-only` 可先确认协议和队列访问权限。机器人动作联调和各模块启动命令见 [12 月 5 日联调操作单](../docs/records/2026-12-05_D_lab_runbook.md)。
 
 ## 当前证据（2026-11-19）
 

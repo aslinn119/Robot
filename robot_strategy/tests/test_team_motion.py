@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from robot_strategy.team_agent import DAgent, MotionUncertain
+from robot_strategy.team_agent import DAgent, MotionUncertain, RefereeClient, RefereeError
 from robot_strategy.team_motion import MotionHandler
 
 
@@ -103,7 +103,44 @@ class TeamMotionTest(unittest.TestCase):
             return {'command': self.command}
 
         self.client.request.side_effect = pull
+        self.client.next_command.side_effect = lambda lane: pull('/next')['command']
         with patch.object(agent.stop, 'wait', side_effect=[None, None]) as wait:
             wait.side_effect = lambda _: agent.stop.set() if wait.call_count == 2 else None
             agent.run_lane('motion')
         motion.assert_called_once()
+
+    def test_discarded_result_does_not_stop_the_strategy_lane(self):
+        self.running['status'] = 'accepted'
+        agent = DAgent(self.client, 'mock', None)
+        strategy_command = dict(self.command, command_type='strategy.decide')
+        agent.strategy = Mock(return_value={'status': 'success', 'result': {}, 'error': None})
+
+        def event(kind, *args):
+            if kind == 'task.result':
+                raise RefereeError('COMMAND_NOT_RUNNABLE')
+
+        self.client.event.side_effect = event
+        self.assertTrue(agent.run_task('strategy', strategy_command))
+        self.assertFalse(agent.active)
+        self.assertFalse(agent.stop.is_set())
+
+    def test_strategy_only_heartbeat_reports_no_motion_capability(self):
+        agent = DAgent(self.client, 'mock', None)
+        agent.heartbeat()
+        payload = self.client.event.call_args.args[1]
+        self.assertEqual(payload['capabilities'], ['strategy.decide'])
+        self.assertEqual(payload['runtime_mode'], 'mock')
+        self.assertEqual(agent.lanes, ('strategy',))
+
+    def test_preflight_reads_health_and_each_lane_without_events(self):
+        client = RefereeClient('http://127.0.0.1:8780', 'test-token')
+        responses = [{'protocol_version': '1.0'}, {'command': None}, {'command': None}]
+        with patch.object(client, 'request', side_effect=responses) as request:
+            self.assertEqual(client.check(('strategy', 'motion')), responses[0])
+            self.assertEqual([call.args[0] for call in request.call_args_list], [
+                '/health',
+                '/modules/D/commands/next?lane=strategy&wait_ms=0',
+                '/modules/D/commands/next?lane=motion&wait_ms=0',
+            ])
+        with self.assertRaises(ValueError):
+            RefereeClient('http://127.0.0.1:8780', '错误令牌')
