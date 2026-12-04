@@ -1,4 +1,5 @@
 from datetime import datetime
+import time
 
 from private_confirm import private_confirm
 
@@ -17,6 +18,7 @@ class VisionService:
         input_epoch, payload, timeout=5.0, cancel_event=None
     ):
 
+        started = time.monotonic()
         purpose = payload["purpose"]
 
         if purpose not in ("registration", "reveal"):
@@ -47,6 +49,11 @@ class VisionService:
             input_epoch,
             result["evidence_path"]
         )
+
+        if cancel_event is not None and cancel_event.is_set():
+            return {"ok": False, "reason": "cancelled"}
+        if time.monotonic() - started >= timeout:
+            return {"ok": False, "reason": "timeout"}
 
         # 转换成带时区的标准时间字符串
         captured_at = datetime.fromtimestamp(

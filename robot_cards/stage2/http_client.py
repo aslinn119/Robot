@@ -4,6 +4,8 @@ import uuid
 import time
 import base64
 import hashlib
+import http.client
+from urllib.parse import urlsplit
 
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -18,10 +20,12 @@ class ProtocolError(Exception):
 
 class HttpClient:
 
-    def __init__(self, base_url, token):
+    def __init__(self, base_url, token, connect_timeout=2.0, read_timeout=5.0):
 
         self.base_url = base_url.rstrip("/")
         self.token = token
+        self.connect_timeout = connect_timeout
+        self.read_timeout = read_timeout
 
         # 每个客户端进程使用独立实例编号
         self.instance_id = uuid.uuid4().hex
@@ -52,55 +56,44 @@ class HttpClient:
                 allow_nan=False
             ).encode("utf-8")
 
-        # 网络异常时沿用原请求内容重试
-        for attempt in range(2):
-
-            req = Request(
-                self.base_url + "/api/v1" + path,
-                data=body,
-                headers=request_headers,
-                method=method
-            )
-
+        # 重试保持原始字节、事件编号与幂等键；拒绝类错误不自动重试。
+        url = urlsplit(self.base_url + "/api/v1" + path)
+        if url.scheme not in ("http", "https") or not url.hostname:
+            raise ProtocolError("BAD_REQUEST")
+        for attempt in range(3):
+            connection_type = (http.client.HTTPSConnection
+                               if url.scheme == "https" else http.client.HTTPConnection)
+            connection = connection_type(url.hostname, url.port, timeout=self.connect_timeout)
+            delay = (0.3, 0.9, 0.9)[attempt]
+            retry = False
             try:
-
-                with urlopen(req, timeout=3) as resp:
-                    result = json.loads(
-                        resp.read().decode("utf-8")
-                    )
-
-            except HTTPError as exc:
-
-                try:
-                    result = json.loads(
-                        exc.read().decode("utf-8")
-                    )
-                    code = result.get(
-                        "code", "INTERNAL_ERROR"
-                    )
-                except Exception:
-                    code = "INTERNAL_ERROR"
-
-                raise ProtocolError(code)
-
-            except (URLError, TimeoutError, OSError):
-
-                if attempt == 0:
-                    time.sleep(0.2)
-                    continue
-
-                raise ProtocolError(
-                    "SERVICE_UNAVAILABLE"
-                )
-
-            if not result.get("ok"):
-                raise ProtocolError(
-                    result.get(
-                        "code", "INTERNAL_ERROR"
-                    )
-                )
-
-            return result.get("data")
+                connection.connect()
+                connection.sock.settimeout(self.read_timeout)
+                target = url.path + ("?" + url.query if url.query else "")
+                connection.request(method, target, body=body, headers=request_headers)
+                response = connection.getresponse()
+                raw = response.read()
+                if response.status in (429, 502, 503):
+                    retry = True
+                    if response.status == 429:
+                        try:
+                            delay = max(0.0, float(response.getheader("Retry-After", "1")))
+                        except ValueError:
+                            delay = 1.0
+                else:
+                    result = json.loads(raw.decode("utf-8"))
+                    if not isinstance(result, dict) or "ok" not in result:
+                        raise ValueError("Invalid response")
+                    if response.status >= 400 or result["ok"] is not True:
+                        raise ProtocolError(result.get("code", "INTERNAL_ERROR"))
+                    return result.get("data")
+            except (OSError, http.client.HTTPException, ValueError, UnicodeError):
+                retry = True
+            finally:
+                connection.close()
+            if retry and attempt < 2:
+                time.sleep(delay)
+        raise ProtocolError("SERVICE_UNAVAILABLE")
 
     def health(self):
 
@@ -125,13 +118,13 @@ class HttpClient:
 
     def event(
         self, event_type,
-        payload, command=None
+        payload, command=None, request_id=None
     ):
 
         # 严格按照八个公共字段构造消息
         event = {
             "protocol_version": "1.0",
-            "request_id": uuid.uuid4().hex,
+            "request_id": request_id or uuid.uuid4().hex,
             "game_id": None,
             "input_epoch": None,
             "source": "B",

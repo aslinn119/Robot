@@ -37,6 +37,9 @@ class StableDetector:
             else cv2.aruco.DetectorParameters_create()
         )
 
+        if config.get("dictionary") != "DICT_4X4_50" or self.mapping != dict(enumerate(range(1, 11))):
+            raise ValueError("卡牌映射不符合统一协议")
+
         # 稳定识别参数
         self.required_frames = required_frames
         self.min_side = min_side

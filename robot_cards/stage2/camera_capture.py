@@ -15,10 +15,11 @@ from stable_detector import StableDetector
 
 class CameraCapture:
 
-    def __init__(self):
+    def __init__(self, camera_topic="/camera/color/image_raw", required_frames=3, min_side=25):
 
         self.bridge = CvBridge()
-        self.detector = StableDetector()
+        self.detector = StableDetector(required_frames, min_side)
+        self.camera_topic = camera_topic
 
         # 保存相机发送的新图像
         self.frames = deque(maxlen=10)
@@ -45,7 +46,7 @@ class CameraCapture:
 
         # 订阅第一阶段已经验证的相机话题
         self.subscriber = rospy.Subscriber(
-            "/camera/color/image_raw",
+            self.camera_topic,
             Image,
             self.image_callback,
             queue_size=1,

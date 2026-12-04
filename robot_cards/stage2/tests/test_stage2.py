@@ -124,12 +124,13 @@ class Stage2Tests(unittest.TestCase):
     def test_worker_dedup_and_failures(self):
         class Client:
             def __init__(self): self.events = []
-            def event(self, kind, payload, cmd): self.events.append((kind, payload))
+            def event(self, kind, payload, cmd, **kwargs): self.events.append((kind, payload))
             def command_status(self, cid):
                 return dict(cancel_requested=False, remaining_ms=5000, status='accepted')
         from unittest.mock import Mock
         client = Client()
         service = Mock()
+        service.camera = self.camera()
         service.handle_capture.return_value = {'ok': False, 'reason': 'no_card'}
         worker = Worker(client, service, 'mock')
         cmd = command()

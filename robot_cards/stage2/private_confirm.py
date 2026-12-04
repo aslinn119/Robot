@@ -1,6 +1,7 @@
 import sys
 import time
 import select
+import os
 
 
 def private_confirm(candidate, timeout=30.0, cancel_event=None):
@@ -42,14 +43,21 @@ def private_confirm(candidate, timeout=30.0, cancel_event=None):
             print("请输入 y/n: ", end="", flush=True)
 
             # 设置输入等待上限，避免一直阻塞
-            ready, _, _ = select.select(
-                [sys.stdin], [], [], min(remaining, 0.25)
-            )
-
-            if not ready:
-                continue
-
-            line = sys.stdin.readline()
+            if os.name == "nt":
+                import msvcrt
+                if not msvcrt.kbhit():
+                    time.sleep(min(remaining, 0.05))
+                    continue
+                line = msvcrt.getwch()
+                if line == "\x03":
+                    raise InterruptedError("任务已取消")
+            else:
+                ready, _, _ = select.select(
+                    [sys.stdin], [], [], min(remaining, 0.25)
+                )
+                if not ready:
+                    continue
+                line = sys.stdin.readline()
 
             if not line:
                 raise EOFError("私密终端已关闭")

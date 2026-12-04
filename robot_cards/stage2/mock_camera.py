@@ -10,9 +10,10 @@ from stable_detector import StableDetector
 
 class MockCamera:
 
-    def __init__(self):
+    def __init__(self, camera_topic="/camera/color/image_raw", required_frames=3, min_side=25):
 
-        self.detector = StableDetector()
+        self.detector = StableDetector(required_frames, min_side)
+        self.camera_topic = camera_topic
         self.base_dir = os.path.dirname(
             os.path.abspath(__file__)
         )

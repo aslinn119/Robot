@@ -2,6 +2,8 @@ import os
 import time
 import threading
 import argparse
+import uuid
+from configuration import load_config
 
 from http_client import HttpClient, ProtocolError
 from vision_service import VisionService
@@ -13,6 +15,7 @@ ERROR_CODES = {
     "multiple_cards": "MULTIPLE_CARDS",
     "unknown_id": "UNKNOWN_MARKER",
     "unstable": "UNSTABLE_IMAGE",
+    "timeout": "TIMEOUT",
     "marker_too_small": "UNSTABLE_IMAGE",
     "invalid_frame": "UNSTABLE_IMAGE",
     "no_fresh_frame": "CAMERA_UNAVAILABLE",
@@ -54,8 +57,17 @@ class Worker:
 
         # 保存本进程中已执行的命令
         self.completed = {}
+        self.pending_results = {}
+        self.result_ids = {}
 
         self.server_id = None
+
+    def send_result(self, command, terminal):
+        cid = command["command_id"]
+        self.pending_results[cid] = (command, terminal)
+        request_id = self.result_ids.setdefault(cid, uuid.uuid4().hex)
+        self.client.event("task.result", terminal, command, request_id=request_id)
+        self.pending_results.pop(cid, None)
 
     def heartbeat_loop(self):
 
@@ -91,9 +103,11 @@ class Worker:
 
             try:
 
-                state = self.client.command_status(
-                    command_id
-                )
+                if self.client.health()["server_instance_id"] != self.server_id:
+                    self.stop_event.set()
+                    cancel_event.set()
+                    return
+                state = self.client.command_status(command_id)
 
                 if (
                     state["cancel_requested"]
@@ -116,11 +130,7 @@ class Worker:
 
         # 重复命令不重新执行相机
         if cid in self.completed:
-            self.client.event(
-                "task.result",
-                self.completed[cid],
-                command
-            )
+            self.send_result(command, self.completed[cid])
             return
 
         self.active_id = cid
@@ -183,9 +193,7 @@ class Worker:
             # 先缓存结果，再尝试发送
             self.completed[cid] = terminal
 
-            self.client.event(
-                "task.result", terminal, command
-            )
+            self.send_result(command, terminal)
 
             # 不在普通日志中输出牌值及证据
             print(
@@ -210,12 +218,12 @@ class Worker:
 
             if kind == "vision.capture":
 
-                # 当前实现只支持已验证的默认参数
+                # 必须与启动时共享配置一致，不能静默执行不同参数
                 if (
                     payload.get("dictionary") != "DICT_4X4_50"
-                    or payload.get("camera_topic") != "/camera/color/image_raw"
-                    or payload.get("min_consistent_frames") != 3
-                    or payload.get("min_marker_side_px") != 25
+                    or payload.get("camera_topic") != getattr(self.service.camera, "camera_topic", "/camera/color/image_raw")
+                    or payload.get("min_consistent_frames") != getattr(self.service.camera.detector, "required_frames", 3)
+                    or payload.get("min_marker_side_px") != getattr(self.service.camera.detector, "min_side", 25)
                 ):
                     return failed(
                         "CAPABILITY_UNAVAILABLE"
@@ -267,6 +275,8 @@ class Worker:
     def run(self):
 
         health = self.client.health()
+        if health.get("protocol_version") != "1.0":
+            raise ProtocolError("UNSUPPORTED_VERSION")
         self.server_id = health["server_instance_id"]
 
         self.client.heartbeat(
@@ -295,10 +305,17 @@ class Worker:
                     self.completed.clear()
                     break
 
-                command = self.client.next_command()
-
-                if command is not None:
-                    self.execute(command)
+                try:
+                    for pending_command, terminal in list(self.pending_results.values()):
+                        self.send_result(pending_command, terminal)
+                    command = self.client.next_command()
+                    if command is not None:
+                        self.execute(command)
+                except ProtocolError as exc:
+                    if exc.code != "SERVICE_UNAVAILABLE" or not self.pending_results:
+                        raise
+                    # 只重传已缓存的终态，不再采集或再次询问玩家。
+                    self.stop_event.wait(1.0)
 
                 self.stop_event.wait(0.3)
 
@@ -323,10 +340,14 @@ def main():
 
     parser.add_argument(
         "--base-url",
-        default="http://127.0.0.1:8780"
+        default=None
     )
 
+    parser.add_argument("--config", help="共享 interface.local.json 路径")
+    parser.add_argument("--check", action="store_true", help="只检查配置、依赖及 C 健康状态")
     args = parser.parse_args()
+    config = load_config(args.config)
+    base_url = args.base_url or config["base_url"]
 
     token = os.environ.get("ROBAN_TOKEN_B")
 
@@ -335,22 +356,35 @@ def main():
             "请先配置 ROBAN_TOKEN_B"
         )
 
+    client = HttpClient(base_url, token, config["connect_timeout_ms"] / 1000,
+                        config["read_timeout_ms"] / 1000)
+    if args.check:
+        import cv2
+        from stable_detector import StableDetector
+        StableDetector(config["min_consistent_frames"], config["min_marker_side_px"])
+        if args.mode == "robot":
+            import rospy
+            import cv_bridge
+            from sensor_msgs.msg import Image
+        health = client.health()
+        if health["protocol_version"] != "1.0":
+            raise SystemExit("C 协议版本不兼容")
+        print("配置与 ArUco 正常；C 服务状态:", health.get("service_status", "unknown"))
+        return
+
     if args.mode == "robot":
 
         import rospy
         from camera_capture import CameraCapture
 
         rospy.init_node("roban_vision_b")
-        camera = CameraCapture()
+        camera = CameraCapture(config["camera_topic"], config["min_consistent_frames"], config["min_marker_side_px"])
 
     else:
 
         from mock_camera import MockCamera
-        camera = MockCamera()
+        camera = MockCamera(config["camera_topic"], config["min_consistent_frames"], config["min_marker_side_px"])
 
-    client = HttpClient(
-        args.base_url, token
-    )
 
     service = VisionService(
         camera,
