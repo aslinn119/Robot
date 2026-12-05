@@ -2,7 +2,7 @@
   "source": "C referee project + unchanged D strategy snapshot",
   "files": {
     "src/network_v1/coordinator.py": "d9ddabfce1af472bcd106e3a114ecfc796534b0a71350a4d313f0b19d0f6f4e8",
-    "src/network_v1/durable.py": "f1ec77af83eb841669c35be155b95e3351d124d4eecb017bf7b1d4f4ba15aefb",
+    "src/network_v1/durable.py": "9c321b919aa1d5ffc311b1309f5d2956110d42a573adc0fe7f1cbdabce675ca0",
     "src/network_v1/d_strategy_adapter.py": "4dd26bc18e2b6f06e54705d64117dafd779db6992a863e132c3e68e715f631d3",
     "src/network_v1/player.py": "557912a361abd6d12f54632c1ec6044b5838e2d6e6d7dbe59a65d3cfcfe8d7f9",
     "src/network_v1/transport.py": "90260f9d39530ec649c8d5dcc9d6aa517f05e7d85f676906c7300cafc858bfd4",
@@ -14,11 +14,11 @@
     "tests/test_network_durable.py": "4acb119ec0b258b27162a84801b5a6cfdea074ca7e8e417fd6f1fbcc15d434fe",
     "tests/test_network_player.py": "2f6e02572aecb18a59ece7edbd7c3fe8e2d5f6ec8f97238335b5eeac0b1d5e2f",
     "tests/test_d_integration.py": "bf8aa50d0a76d6a10490d1f99cadb6c44dbc123f51316603163610543bab88db",
-    "tools/run_referee_server.py": "e5135316bbc55ea3167da588ac646459f9903c1b90df9781e341e457b5ca07b9",
+    "tools/run_referee_server.py": "7da5a5486032728d7c04188a5e4b93c5a1848941053a795f2438646bf6fe662a",
     "tools/run_d_strategy_client.py": "ac9492fe10abd0c01cb19b8d47bd8d49464322e25bb720e5ad179b7dabcfe717",
     "tools/run_d_integration.py": "3a9d03524551ca0959d368b42ffa0255c189c42b419ded394b14d880be43ad0e",
     "tools/run_tests.py": "98b63f7558e109d784cb3e24dbe2936868a6f5e61252bbca709c6594636652fe",
-    "README.md": "1d3889b0fab42b9e8225031556fe45d584648b00d19ef8b36f0483605184bc0c",
+    "README.md": "3453489cf9ff9199a7510cd69b634590c40d72d9ed756042d2472f3281208597",
     "docs/HTTP_INTERFACE_V1.md": "8c28e5bc6bd82d6fee87f2788c8cce1505cbea60c1c8ea6a070feff5fde0b868",
     "docs/D_STRATEGY_INTEGRATION.md": "36a3416de2ae1420bc03902fc82991ae5f36c238df8955e6fbb2a806c6a85a05",
     "requirements.txt": "b9ec8e56e6dc745a236f5d815473490fc542ef0628375aafb93a7794d5107ec4",
@@ -34,12 +34,12 @@
     "docs/D_STRATEGY_SOURCE.json": "b72c6a33557b06cb5f91617787490537881dcbfd5f96b0ca888ffd9d13081d25",
     "src/network_v1/managed.py": "6928257b8e21efb92b62d388ed2b94ba5cbd3be47339945afac5724df6451434",
     "tests/test_managed.py": "597a4e7d6fa1be62f49f13003b119c6268e39bbc09fc1dcdd8db0e7b8b6e7290",
-    "docs/MODULE_RESET_AND_ROBOT_MODE.md": "deba0bc21ba3396d7c03d05b011d6dc95daaff42f02bb7ff41eb440c76d135b7",
+    "docs/MODULE_RESET_AND_ROBOT_MODE.md": "f5d9e665f7457638104c9679637edde83fcd18848c8468a09a13ad060e214808",
     "tools/manage_module.py": "6eeeffb24e7d4ca043eca773d5acde7616c9e95df295c6c83539f9960641f60f",
     "src/network_v1/console.py": "ec19d43cedae7de9639272bab369e6d4fa9367f97182c285ac9e9b67ad11f911",
     "web/console/index.html": "cc6faafe6088ae13efa6ddd286849a4815d0a0a38d01703ece31be8375a4a358",
     "web/console/style.css": "716881ecb91652030f1c7f4dfab1c1c3219b27304c9252e40ee65872d2168ea3",
-    "web/console/model.mjs": "44fb22f5d34a7f544d179c9ee64a92418e929eb50ea733f25ea4f8c7146e9e24",
+    "web/console/model.mjs": "0782297ea2efaf579add10e3b49c6db04497e7e08f91be45591ad28db6af325f",
     "web/console/app.mjs": "567dc6afc057017b4f5b132398f84f9ec8fcfc4ddbb26a0af502b65c27c8ba9c",
     "tests/test_console.py": "1dc8a4e6c0b6d900e0716491931295ebbf541b1b383b20aacc595638b4029616",
     "tests/console_model.test.mjs": "cee72113c008c7ae60dc37fb958c0c20cf1e3688966a03cf118e704c8bf66fa3",
@@ -54,6 +54,7 @@
     "ANSWER_FLOW.md": "e440ed7b3f940f05cb6a0f33d6e15c48eb8f51c601164849164e8d065b7af633",
     "tests/test_diagnostics.py": "4d64fd6cd322d289063c640f43da54cb6ad4574988f388d1d43dd9309d686f0a",
     "docs/DIAGNOSTICS.md": "5ad4e5bb40ed4d906b4230eceeef7dbcc5be5e5fe289d57d12db0ae1d3dcc846",
-    "tests/test_cleanup_reconnect.py": "562afa39e50660f69e4f6990f4b0ac4d7baad76bbbf20fd83eea13837694c0ad"
+    "tests/test_cleanup_reconnect.py": "562afa39e50660f69e4f6990f4b0ac4d7baad76bbbf20fd83eea13837694c0ad",
+    "tests/test_restart_reconnect.py": "83ae40db112cff66ab5e8abc3987f17eb2bb33c0fc808e50d813ad994eb6d1d8"
   }
 }

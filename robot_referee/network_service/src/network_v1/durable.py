@@ -32,6 +32,20 @@ class DurableCoordinator(Coordinator):
             if saved.get('format') != 1:
                 raise ValueError('Unsupported network journal format')
             self.retired_instances = saved.get('retired_instances', {})
+            # A restarted C is a new session: prior executor identities cannot silently rejoin.
+            prior = saved.get('module_bindings', {})
+            for role, instance in prior.items():
+                self._retire_boot_instance(role, instance)
+            # Migration from journals written before module_bindings existed.
+            for row in (saved.get('current') or {}).get('receipts', []):
+                try:
+                    event = json.loads(row['fingerprint'])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if event.get('event_type') == 'module.heartbeat':
+                    self._retire_boot_instance(event.get('source'), (event.get('payload') or {}).get('instance_id'))
+            self._load_restart_fence()
+
             self.reset_audit = saved.get('reset_audit', [])
             self.diagnostic_events = saved.get('diagnostic_events', [])[-2000:]
             for row in saved.get('reset_receipts', []):
@@ -54,6 +68,18 @@ class DurableCoordinator(Coordinator):
             # New process does not replay commands. Mock-only mode stays enforced.
             self._save()
 
+    def _retire_boot_instance(self, role, instance):
+        if role in ('A','B','D') and isinstance(instance,str) and len(instance)==32 and all(c in '0123456789abcdef' for c in instance):
+            retired = self.retired_instances.setdefault(role, [])
+            if instance not in retired:
+                retired.append(instance)
+
+    def _load_restart_fence(self):
+        fence = self.directory / 'restart_instance_fence.json'
+        if fence.exists():
+            for role, instance in json.loads(fence.read_text(encoding='utf-8')).get('module_bindings', {}).items():
+                self._retire_boot_instance(role, instance)
+
     def _checkpoint(self):
         return {name: copy.deepcopy(getattr(self, name)) for name in self.FIELDS}
 
@@ -69,7 +95,7 @@ class DurableCoordinator(Coordinator):
                            lie_used=self.lie_used, tasks=self.tasks, candidate=self.candidate, mismatch_count=self.mismatch_count, listen_failures=self.listen_failures,
                            receipts=[dict(source=k[0], request_id=k[1], fingerprint=v[0], response=v[1])
                                      for k, v in self.receipts.items()])
-        data = dict(diagnostic_events=self.diagnostic_events, format=1, server_instance_id=self.instance, creates=self.creates,
+        data = dict(module_bindings={r:m['instance'] for r,m in self.modules.items()}, diagnostic_events=self.diagnostic_events, format=1, server_instance_id=self.instance, creates=self.creates,
                     archives=self.archives, current=current, evidence=self.evidence, evidence_requests=self.evidence_requests, retired_instances=self.retired_instances, reset_audit=self.reset_audit,
                     reset_receipts=[dict(request_id=k[1],fingerprint=v[0],response=v[1]) for k,v in self.receipts.items() if k[0]=='C' and json.loads(v[0]).get('event_type')=='control.module_reset'])
         encoded = json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2)

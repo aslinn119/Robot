@@ -43,7 +43,7 @@ export function allowedControls(state, writable, viewingHistory = false) {
   return {create:writable && !active && !viewingHistory, pause:writable && active && !state.paused && !viewingHistory, resume:writable && active && state.paused === true && !viewingHistory, exit:writable && active && !viewingHistory};
 }
 export const errors = {
-  UNAUTHORIZED:'令牌无效或已更换，请重新解锁。', FORBIDDEN:'需要 C 操作员权限。', MODULE_OFFLINE:'必要模块离线，请检查 A、B、D 的心跳。', MODULE_NOT_READY:'模块尚未就绪或仍有任务在执行。', CAPABILITY_UNAVAILABLE:'模块缺少本轮所需能力。', RUNTIME_MODE_MISMATCH:'A/B 必须使用真实设备模式；D 仅纯策略可用 mock。', ROBOT_MODE_DISABLED:'服务未通过 --enable-robot 开放真实设备模式。', GAME_ACTIVE:'当前仍有活动或暂停中的对局。', STALE_INPUT:'对局阶段已变化，已刷新状态，请重新确认操作。', EXECUTOR_NOT_IDLE:'仍有执行中或状态未知的任务，请先等待终态或核对后复位。', MODULE_STILL_ONLINE:'旧实例仍有心跳，请先停止旧进程，并等待至少六秒。', INSTANCE_MISMATCH:'模块绑定已改变，请重新查询再复位。', MODULE_NOT_BOUND:'模块当前没有绑定，不需要复位。', JOURNAL_UNAVAILABLE:'日志保存失败，本次操作已回滚，请检查磁盘与权限。', REQUEST_CONFLICT:'请求编号与内容冲突，请核对操作记录。', INVALID_PHASE:'当前阶段不允许执行该操作。',
+  INSTANCE_RETIRED:'C 已重启或旧实例已复位，请重新启动客户端并生成新实例号。', UNAUTHORIZED:'令牌无效或已更换，请重新解锁。', FORBIDDEN:'需要 C 操作员权限。', MODULE_OFFLINE:'必要模块离线，请检查 A、B、D 的心跳。', MODULE_NOT_READY:'模块尚未就绪或仍有任务在执行。', CAPABILITY_UNAVAILABLE:'模块缺少本轮所需能力。', RUNTIME_MODE_MISMATCH:'A/B 必须使用真实设备模式；D 仅纯策略可用 mock。', ROBOT_MODE_DISABLED:'服务未通过 --enable-robot 开放真实设备模式。', GAME_ACTIVE:'当前仍有活动或暂停中的对局。', STALE_INPUT:'对局阶段已变化，已刷新状态，请重新确认操作。', EXECUTOR_NOT_IDLE:'仍有执行中或状态未知的任务，请先等待终态或核对后复位。', MODULE_STILL_ONLINE:'旧实例仍有心跳，请先停止旧进程，并等待至少六秒。', INSTANCE_MISMATCH:'模块绑定已改变，请重新查询再复位。', MODULE_NOT_BOUND:'模块当前没有绑定，不需要复位。', JOURNAL_UNAVAILABLE:'日志保存失败，本次操作已回滚，请检查磁盘与权限。', REQUEST_CONFLICT:'请求编号与内容冲突，请核对操作记录。', INVALID_PHASE:'当前阶段不允许执行该操作。',
 };
 
 // Explain current recovery gates; never infer physical idleness from a heartbeat.

@@ -37,6 +37,7 @@ def main():
     worker = Thread(target=deadlines, daemon=True)
     worker.start()
     print('Referee: http://%s:%s (robot_enabled=%s; motion disabled)' % (args.host,server.server_port,args.enable_robot))
+    print('New C session: A/B/D must reconnect with fresh instance IDs; previous IDs are retired.')
     try:
         server.serve_forever()
     except KeyboardInterrupt:
