@@ -1,3 +1,5 @@
+> 2026-12-05 实机语音联调版本已单独留档：[A 语音源码快照与启动说明](deployments/2026-12-05_robot_speech_working/README.md)。请明确区分快照与根目录 robot_speech，避免混用。
+
 # Roban 多轮猜牌机器人
 
 课程小组项目。规则与阶段验收以根目录项目方案 PDF 为准。
