@@ -5,3 +5,5 @@
 .recovery-panel h4{margin:0 0 8px;font-size:16px}.recovery-panel p{margin:8px 0;line-height:1.65}
 .recovery-panel ul{margin:10px 0;padding-left:20px}.recovery-panel li{margin:12px 0;line-height:1.6;overflow-wrap:anywhere}
 .recovery-panel li small{display:block;color:#635a49;font-size:13px}.recovery-error{border-top:1px solid #e5c9a1;padding-top:10px;color:#a02929;font-weight:600}
+
+.recovery-panel summary{cursor:pointer;font-weight:600;line-height:1.6}.recovery-panel[open] summary{margin-bottom:12px}

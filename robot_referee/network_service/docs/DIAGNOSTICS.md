@@ -22,3 +22,7 @@ set +a
 .venv/bin/python tools/run_referee_server.py --host 0.0.0.0 --port 8780 --enable-robot
 ```
 重新启动 A/B/D 客户端后，浏览器 Ctrl+F5 并解锁 C；旧实例绑定按原协议处理。
+
+
+## 页面显示
+联调时间线默认折叠为“本局联调记录（点击展开）”；仅包含当前局，切换新局自动收起。展开状态在同一局轮询期间保留；历史记录浏览不混入当前局诊断。

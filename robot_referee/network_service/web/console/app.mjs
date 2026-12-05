@@ -2,7 +2,7 @@ import {labels,descriptions,questionText,pendingText,resultText,controlEvent,res
 const $ = id => document.getElementById(id);
 let token = '', health = null, state = null, operator = null, viewing = null, archivedState = null;
 let busy = false, polling = false, connected = false, serverId = null, uncertain = null, noticeAt = 0;
-let pendingRefresh = null, recoveryFailure = null, noticeKind = '', diagnostics = null, diagnosticsUnavailable = false;
+let pendingRefresh = null, recoveryFailure = null, noticeKind = '', diagnostics = null, diagnosticsUnavailable = false, diagnosticGameId = null;
 const roles = ['A','B','D'];
 function uuid() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
@@ -80,6 +80,7 @@ function render() {
   setText('recovery-error', recoveryFailure ? `上次恢复被拒绝：${recoveryFailure.message}（${recoveryFailure.code}）。当前条件见上方；处理后可重新尝试。` : '');
   if (!viewing && token && connected && !uncertain && state?.paused) setText('action-hint',diagnosis.summary);
   $('resume').title = state?.paused ? diagnosis.summary || '' : '';
+  if (diagnosticGameId !== state?.game_id) { $('diagnostic-panel').open = false; diagnosticGameId = state?.game_id; }
   $('diagnostic-panel').hidden = !token || Boolean(viewing);
   const diagCurrent = diagnostics && diagnostics.game_id === state?.game_id && diagnostics.server_instance_id === serverId;
   const rows = diagCurrent ? diagnostics.events || [] : [];

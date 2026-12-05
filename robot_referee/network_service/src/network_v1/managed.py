@@ -152,6 +152,38 @@ class ManagedCoordinator(DurableCoordinator):
                 return response, replay
             return self._transaction(operation)
 
+    def finish(self, outcome, reason, number):
+        # All endings clean old work, but never manufacture a physical terminal acknowledgement.
+        gid = self.state['game_id']
+        for task in self.tasks.values():
+            if task['command']['game_id'] != gid:
+                continue
+            if task['status'] == 'queued':
+                task.update(status='cancelled', remaining_ms=0)
+            elif task['status'] in ('accepted','running') or task['executor_state'] == 'unknown':
+                task['cancel_requested'] = True
+        super().finish(outcome, reason, number)
+        self.diagnostic('game_cleanup', reason='GAME_FINISHED')
+
+    def take_over_idle_module(self, role, event, instance):
+        old = self.modules.get(role)
+        if not old or old['instance'] == instance:
+            return
+        # Rebinding is only a between-games operation, after a full idle acknowledgement.
+        if self.state and self.state['phase'] != 'finished':
+            return
+        if self.clock() - old['seen'] <= 6 or old.get('active_command_ids'):
+            return
+        p = event['payload']
+        if p['module_status'] != 'ready' or p['active_command_ids']:
+            return
+        if any(t['command']['target'] == role and (t['status'] in ('queued','accepted','running') or t['executor_state'] == 'unknown') for t in self.tasks.values()):
+            return
+        previous = old['instance']
+        self.retired_instances.setdefault(role, []).append(previous)
+        del self.modules[role]
+        self.diagnostic('module_rebound', module=role, previous_instance_id=previous, instance_id=instance, reason='OFFLINE_AND_IDLE')
+
     def heartbeat_check(self, role, event, instance):
         payload = event.get('payload')
         fields = {'instance_id', 'module_status', 'active_command_ids', 'capabilities', 'runtime_mode'}
@@ -182,6 +214,8 @@ class ManagedCoordinator(DurableCoordinator):
             heartbeat = isinstance(event, dict) and event.get('event_type') == 'module.heartbeat'
             if heartbeat:
                 self.heartbeat_check(role, event, instance)
+                if (role, event.get('request_id')) not in self.receipts:
+                    self.take_over_idle_module(role, event, instance)
             result, replay = super(ManagedCoordinator, self).event(role, event, instance)
             if not replay and event.get('event_type') in ('task.accepted','task.started','task.result'):
                 task = self.tasks.get(event.get('command_id'))

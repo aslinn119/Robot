@@ -85,7 +85,7 @@ export function recoveryFailureVisible(failure, state, serverId) {
 
 export function diagnosticEventText(row) {
   const reason = {TASK_FAILED:'任务失败',TASK_TIMEOUT:'任务超时',MODULE_OFFLINE:'模块心跳离线',EXPLICIT_PAUSE:'显式暂停请求'};
-  const kinds = {paused:'对局暂停',resume:'恢复对局',exit:'结束对局','task.accepted':'任务已接收','task.started':'任务已开始','task.result':'任务已结束',result_rejected:'回执被拒绝'};
+  const kinds = {game_cleanup:'本局任务已请求清理',module_rebound:'离线空闲实例自动接替',paused:'对局暂停',resume:'恢复对局',exit:'结束对局','task.accepted':'任务已接收','task.started':'任务已开始','task.result':'任务已结束',result_rejected:'回执被拒绝'};
   const text = [row.at || '', kinds[row.kind] || '诊断事件', row.source ? `来源 ${row.source}` : '', reason[row.reason] || '', row.module || (row.modules || []).join('、'), row.command_type || '', row.code || '', row.status || '', Number.isInteger(row.input_epoch) ? `对局代次 ${row.input_epoch}` : '', Number.isInteger(row.command_epoch) ? `原任务代次 ${row.command_epoch}` : '', row.command_id ? `任务 ${row.command_id}` : ''].filter(Boolean).join(' · ');
   const differences = (row.differences || []).map(d => `${d.field}：原命令=${JSON.stringify(d.expected)}，回执=${JSON.stringify(d.actual)}`).join('；');
   return text + (differences ? '；字段差异：' + differences : '');
