@@ -18,7 +18,7 @@
     "tools/run_d_strategy_client.py": "ac9492fe10abd0c01cb19b8d47bd8d49464322e25bb720e5ad179b7dabcfe717",
     "tools/run_d_integration.py": "3a9d03524551ca0959d368b42ffa0255c189c42b419ded394b14d880be43ad0e",
     "tools/run_tests.py": "98b63f7558e109d784cb3e24dbe2936868a6f5e61252bbca709c6594636652fe",
-    "README.md": "b199ab8428af89d0c094f6cf7eaddb64b312ca984d80758734817ca65108ba3e",
+    "README.md": "29f60ba81d1cd4ea186a9aa613f00dbcb7754deceaa118335a19be3f2e7d7e4b",
     "docs/HTTP_INTERFACE_V1.md": "8c28e5bc6bd82d6fee87f2788c8cce1505cbea60c1c8ea6a070feff5fde0b868",
     "docs/D_STRATEGY_INTEGRATION.md": "36a3416de2ae1420bc03902fc82991ae5f36c238df8955e6fbb2a806c6a85a05",
     "requirements.txt": "b9ec8e56e6dc745a236f5d815473490fc542ef0628375aafb93a7794d5107ec4",
@@ -64,6 +64,9 @@
     "tests/test_module_notices.py": "77fa62c9d1ea50a9c3a2d958ba21f3395318e2e06776475aed1a6ade717fe002",
     "docs/MODULE_NOTICES.md": "bad5eac45977a710db99496ce4626664ad243689163a7155224d848226d6208d",
     "tests/test_reveal_recovery.py": "2b30a417edd391125468809211a2d7f6e9781190425ff31afef9ee7f2cd554df",
-    "docs/REVEAL_RECOVERY.md": "7d1299aa9a4afb628a2058a4174223d7724c79054aefe2b9a7152599f7a8bc3e"
+    "docs/REVEAL_RECOVERY.md": "7d1299aa9a4afb628a2058a4174223d7724c79054aefe2b9a7152599f7a8bc3e",
+    "tools/export_real_acceptance.py": "033fd3f0b94b4a34c4d82025f51d503a752f340a5c5f22d5077ef9edb9429b4f",
+    "tests/test_real_acceptance.py": "3bef241fa80281a4d0e07504cd4f8e4a33dae6c6b8917c9349dee49cacd535d9",
+    "docs/REAL_ACCEPTANCE.md": "b4b412f20f67dbdade73e2a240a8665fff91d39749e611aad993b244d0c621ac"
   }
 }

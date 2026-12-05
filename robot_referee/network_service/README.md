@@ -1,3 +1,5 @@
+> 2026-12-05：新增真实对局验收记录只读导出，区分实机配置、模拟、正常胜负及退出中断。见 [REAL_ACCEPTANCE.md](docs/REAL_ACCEPTANCE.md)。不需重启服务。
+
 > 2026-12-05：修正揭牌 5 秒窗口过短和暂停时泛化重说提示，识牌 20 秒另加 5 秒回传余量，详见 [REVEAL_RECOVERY.md](docs/REVEAL_RECOVERY.md)。需协调重启生效。
 
 > 2026-12-05：新增 A/B/D 自己可读的故障提示通道与终端监听脚本，见 [MODULE_NOTICES.md](docs/MODULE_NOTICES.md)。后端需协调重启启用。
