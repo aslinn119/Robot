@@ -1,14 +1,14 @@
-import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors} from './model.mjs';
+import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible} from './model.mjs';
 const $ = id => document.getElementById(id);
 let token = '', health = null, state = null, operator = null, viewing = null, archivedState = null;
 let busy = false, polling = false, connected = false, serverId = null, uncertain = null, noticeAt = 0;
-let pendingRefresh = null;
+let pendingRefresh = null, recoveryFailure = null, noticeKind = '';
 const roles = ['A','B','D'];
 function uuid() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
 }
-function notice(text, kind = '') { $('notice').textContent = text; $('notice').className = `notice ${kind}`; noticeAt = Date.now(); }
-function lock() { token = ''; operator = null; $('token').value = ''; render(); }
+function notice(text, kind = '') { noticeKind = kind; $('notice').textContent = text; $('notice').className = `notice ${kind}`; noticeAt = Date.now(); }
+function lock() { token = ''; operator = null; recoveryFailure = null; $('token').value = ''; render(); }
 async function api(path, options = {}) {
   const headers = {...options.headers};
   if (options.auth && token) headers.Authorization = `Bearer ${token}`;
@@ -67,11 +67,19 @@ function render() {
   const controls = allowedControls(state, Boolean(token) && connected && !busy && !uncertain, Boolean(viewing));
   for (const action of ['create','pause','resume','exit']) $(action).disabled = !controls[action];
   setText('action-hint', viewing ? '历史记录只读，返回当前对局后才能操作。' : !token ? '解锁操作员后可管理对局。' : !connected ? '服务离线，写操作已停止。' : uncertain ? '上次请求结果不确定，请先核对或原样重试。' : '暂停不扣次；恢复仍需服务端检查执行器状态。');
-  if (token && operator?.blocking_tasks?.length) {
-    const names = {'speech.listen':'收音','speech.say':'播报','vision.capture':'识牌','registration.confirm':'私密确认','strategy.decide':'策略','motion.execute':'动作'};
-    const summary = operator.blocking_tasks.slice(0,4).map(t => `${t.target} ${names[t.command_type] || '任务'}：${t.executor_state === 'unknown' ? '状态未知' : '执行中'}`).join('；');
-    setText('action-hint', `阻塞任务：${summary}。先等模块回报终态；无法确认时停止旧进程、核对空闲后复位对应模块。`);
-  }
+  const diagnosis = recoveryDiagnostics(state, operator, health, connected);
+  $('recovery-panel').hidden = Boolean(viewing) || !diagnosis.visible;
+  setText('recovery-title', diagnosis.title || '暂停诊断');
+  setText('recovery-summary', diagnosis.summary || '');
+  $('recovery-items').replaceChildren(...diagnosis.items.map(item => {
+    const li = document.createElement('li'); li.textContent = item.text;
+    const advice = document.createElement('small'); advice.textContent = item.action; li.append(advice); return li;
+  }));
+  if (!recoveryFailureVisible(recoveryFailure,state,serverId)) recoveryFailure = null;
+  $('recovery-error').hidden = !recoveryFailure;
+  setText('recovery-error', recoveryFailure ? `上次恢复被拒绝：${recoveryFailure.message}（${recoveryFailure.code}）。当前条件见上方；处理后可重新尝试。` : '');
+  if (!viewing && token && connected && !uncertain && state?.paused) setText('action-hint',diagnosis.summary);
+  $('resume').title = state?.paused ? diagnosis.summary || '' : '';
   $('uncertain').hidden = !uncertain;
   if (uncertain) { setText('uncertain-text', `请求 ${uncertain.id} 的结果尚未确认。请核对当前状态，或原样重试；不要重复创建新请求。`); $('retry').disabled = busy || !connected || uncertain.serverId !== serverId || !token; }
   setText('server-instance', `服务实例 ${serverId?.slice(0,12) || '—'}`);
@@ -85,15 +93,19 @@ async function refreshSnapshot() {
   try {
     const results = await Promise.allSettled([api('/api/v1/health'), api('/api/v1/state/public')]);
     if (results.some(r => r.status !== 'fulfilled')) throw new Error('无法连接裁判服务，请检查地址或服务终端。');
+    const previousPaused = state?.paused;
+    const previousGame = state?.game_id;
     health = results[0].value.data; state = results[1].value.data.state;
     if (serverId && serverId !== health.server_instance_id) { viewing = null; archivedState = null; notice('裁判服务已重启，请核对当前状态；不会自动重发上次操作。','warning'); }
     serverId = health.server_instance_id; connected = true;
     if (token) {
-      try { operator = (await api('/api/v1/operator/modules',{auth:true})).data; }
+      try { operator = (await api('/api/v1/operator/modules',{auth:true})).data; state = (await api('/api/v1/state/public')).data.state; }
       catch (error) { operator = null; notice(error.message,'error'); }
     }
     setText('update-time', `最近更新 ${new Date().toLocaleTimeString('zh-CN',{hour12:false})} · 每 2 秒刷新`);
-    if (Date.now() - noticeAt > 9000) notice(!state ? '裁判服务在线。准备好模块后，可创建第一局。' : state.paused ? '对局已暂停。请先检查模块或执行器，再恢复。' : '公开状态已同步。确认后的问答才计次。');
+    if (previousPaused && previousGame === state?.game_id && !state.paused) { recoveryFailure = null; notice((state.phase === 'finished' ? '本局已结束，当前阶段：' : '对局已恢复，当前阶段：') + (labels.phases[state.phase] || state.phase)); }
+    else if (!state?.paused && $('notice').textContent.startsWith('对局已暂停') && noticeKind !== 'error') notice('公开状态已同步。');
+    else if (Date.now() - noticeAt > 9000 && !(recoveryFailureVisible(recoveryFailure,state,serverId))) notice(!state ? '裁判服务在线。准备好模块后，可创建第一局。' : state.paused ? '对局已暂停，请查看下方暂停诊断和恢复条件。' : '公开状态已同步。');
     return true;
   } catch (error) { connected = false; operator = null; notice(error.message,'error'); return false; }
   finally { polling = false; render(); }
@@ -121,10 +133,10 @@ async function sendAttempt(attempt) {
   busy = true; render();
   try {
     await api(attempt.path,{auth:true,body:attempt.body,headers:{'Content-Type':'application/json',...attempt.headers}});
-    uncertain = null; notice('操作已受理，正在刷新当前状态。');
+    uncertain = null; if (attempt.action === 'resume') recoveryFailure = null; notice('操作已受理，正在刷新当前状态。');
   } catch (error) {
     if (!error.code) { uncertain = attempt; notice('网络返回不确定，请核对状态或原样重试。','warning'); }
-    else notice(error.message,'error');
+    else { if (attempt.action === 'resume') recoveryFailure = {gameId:attempt.gameId,epoch:attempt.epoch,serverId:attempt.serverId,code:error.code,message:error.message}; notice(error.message,'error'); }
   } finally { busy = false; await refresh(); await archives(); render(); }
 }
 async function mutation(action) {
@@ -147,7 +159,7 @@ async function mutation(action) {
     const caption = {pause:'暂停对局',resume:'恢复对局',exit:'结束本局'}[action];
     if (!await confirmAction(caption,action === 'exit' ? '结束当前对局，不将尚未完成的游戏判为正常胜负。' : action === 'resume' ? '执行器必须空闲；恢复时会创建新的任务或确认窗口。' : '取消当前输入窗口并请求执行器停止；不能停止的播报可能继续完成。')) return;
     if (!await refresh() || serverId !== originalServer || state?.game_id !== activeId || state?.input_epoch !== originalEpoch || state?.phase === 'finished') { notice('确认期间对局已变化，请重新核对。','warning'); return; }
-    await sendAttempt({id,path:'/api/v1/events',body:JSON.stringify(controlEvent(action,state,id)),headers:{},serverId});
+    await sendAttempt({id,action,gameId:state.game_id,epoch:state.input_epoch,path:'/api/v1/events',body:JSON.stringify(controlEvent(action,state,id)),headers:{},serverId});
   }
 }
 $('auth-form').addEventListener('submit', async event => {

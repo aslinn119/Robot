@@ -23,3 +23,43 @@ test('module reset without an active game uses null bindings and explicit idle a
   assert.equal(event.payload.confirmed_idle,true);
   assert.throws(() => resetEvent('C','d'.repeat(32),null,'e'.repeat(32)));
 });
+import {recoveryDiagnostics,recoveryFailureVisible} from '../web/console/model.mjs';
+const paused={game_id:'g',input_epoch:2,phase:'paused',paused:true,runtime_mode:'robot'};
+const readyOperator=()=>({robot_enabled:true,blocking_tasks:[],modules:{A:{instance_id:'a',module_status:'ready',runtime_mode:'robot',capabilities:['speech.say','speech.listen'],active_command_ids:[]},B:{instance_id:'b',module_status:'ready',runtime_mode:'robot',capabilities:['vision.capture','registration.confirm'],active_command_ids:[]},D:{instance_id:'d',module_status:'ready',runtime_mode:'mock',capabilities:['strategy.decide'],active_command_ids:[]}}});
+test('ready robot modules including pure mock strategy permit explicit recovery',()=>{
+ const d=recoveryDiagnostics(paused,readyOperator(),{modules:{A:'ready',B:'ready',D:'ready'}});
+ assert.equal(d.blocked,false);assert.match(d.summary,/不会自动恢复/);
+});
+test('unknown executor stays a blocker even when heartbeat says ready',()=>{
+ const o=readyOperator();o.blocking_tasks=[{target:'A',command_type:'speech.listen',command_id:'task-123',executor_state:'unknown',status:'expired'}];
+ const d=recoveryDiagnostics(paused,o,{modules:{A:'ready',B:'ready',D:'ready'}});
+ assert.equal(d.blocked,true);assert.match(d.items[0].text,/task-123/);assert.match(d.items[0].action,/人工核对设备空闲/);
+});
+test('busy speech explains terminal acknowledgement rather than declaring a fault',()=>{
+ const o=readyOperator();o.blocking_tasks=[{target:'A',command_type:'speech.say',command_id:'say-1',executor_state:'busy',status:'running'}];
+ const d=recoveryDiagnostics(paused,o,{modules:{A:'ready',B:'ready',D:'ready'}});
+ assert.match(d.items[0].text,/播报：等待结束回执/);assert.match(d.items[0].action,/ready 不能代替任务终态/);
+});
+test('offline and wrong modes have role-specific recovery instructions',()=>{
+ const o=readyOperator();o.modules.B.runtime_mode='mock';
+ const d=recoveryDiagnostics(paused,o,{modules:{A:'offline',B:'ready',D:'ready'}});
+ assert.equal(d.blocked,true);assert.ok(d.items.some(i=>i.text.includes('A 模块离线')));assert.ok(d.items.some(i=>i.text.includes('B 运行模式')));
+});
+test('mock offline warning does not invent a server readiness gate',()=>{
+ const o=readyOperator();delete o.modules.B;
+ const d=recoveryDiagnostics({...paused,runtime_mode:'mock'},o,{modules:{A:'ready',B:'offline',D:'ready'}});
+ assert.equal(d.blocked,false);assert.equal(d.items[0].blocking,false);
+});
+test('disconnect and missing operator diagnostics are explicitly unknown',()=>{
+ assert.equal(recoveryDiagnostics(paused,null,null,false).blocked,true);
+ assert.match(recoveryDiagnostics(paused,null,null).items[0].action,/解锁/);
+});
+test('diagnosis disappears for resumed games and completed history',()=>{
+ assert.equal(recoveryDiagnostics({...paused,paused:false,phase:'waiting_answer'},readyOperator(),{}).visible,false);
+ assert.equal(recoveryDiagnostics({...paused,phase:'finished'},readyOperator(),{}).visible,false);
+});
+test('resume rejection belongs only to same paused game, epoch and service',()=>{
+ const f={gameId:'g',epoch:2,serverId:'s',message:'test'};
+ assert.equal(recoveryFailureVisible(f,paused,'s'),true);
+ for(const [state,server] of [[{...paused,paused:false},'s'],[{...paused,input_epoch:3},'s'],[{...paused,game_id:'other'},'s'],[paused,'new']]) assert.equal(recoveryFailureVisible(f,state,server),false);
+});
