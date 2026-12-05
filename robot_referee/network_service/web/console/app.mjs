@@ -1,4 +1,4 @@
-import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText} from './model.mjs';
+import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight} from './model.mjs';
 const $ = id => document.getElementById(id);
 let token = '', health = null, state = null, operator = null, viewing = null, archivedState = null;
 let busy = false, polling = false, connected = false, serverId = null, uncertain = null, noticeAt = 0;
@@ -34,6 +34,9 @@ function render() {
   setText('connection', connected ? '服务已连接' : '连接中断'); $('connection').className = `chip ${connected ? 'ready' : 'offline'}`;
   $('auth-form').hidden = Boolean(token); $('lock').hidden = !token;
   setText('auth-status', token ? 'C 操作员已解锁' : '当前为只读观察模式');
+  const step = viewing ? {owner:'历史记录',title:'当前为只读历史，返回当前对局后再操作。'} : nextStep(state,operator,connected);
+  setText('next-owner',`现在该谁：${step.owner}`); setText('next-title',step.title);
+  setText('motion-mode',!operator ? '动作状态待查询' : operator.motion_enabled ? '动作联动已启用' : '动作未启用');
   const robotAllowed = operator?.robot_enabled === true;
   $('runtime-mode').querySelector('[value="robot"]').disabled = !robotAllowed;
   if (!robotAllowed && $('runtime-mode').value === 'robot') $('runtime-mode').value = 'mock';
@@ -45,6 +48,9 @@ function render() {
     setText(`detail-${role}`, m?.instance_id ? `${m.runtime_mode?.toUpperCase() || '—'} · 实例 ${m.instance_id.slice(0,8)}` : token ? '暂无实例绑定' : '解锁后可查看绑定与模式');
     $(`reset-${role}`).disabled = !token || !connected || busy || Boolean(uncertain) || !m?.instance_id || status !== 'offline';
   }
+  const check = preflight({state,operator,health,connected,runtimeMode:$('runtime-mode').value});
+  setText('preflight-title',check.ready ? '开局自检：配置已就绪（展开查看）' : '开局自检：有条件待处理（展开查看）');
+  $('preflight-items').replaceChildren(...check.checks.map(item=>{const li=document.createElement('li');li.textContent=`${item.ok ? '✓' : '待处理'} ${item.text}：${item.action}`;return li;}));
   const display = viewing ? archivedState : state;
   const phase = display?.phase || 'idle';
   setText('game-title', display ? labels.modes[display.mode] || display.mode : '还没有开始对局');
@@ -79,6 +85,8 @@ function render() {
   $('recovery-error').hidden = !recoveryFailure;
   setText('recovery-error', recoveryFailure ? `上次恢复被拒绝：${recoveryFailure.message}（${recoveryFailure.code}）。当前条件见上方；处理后可重新尝试。` : '');
   if (!viewing && token && connected && !uncertain && state?.paused) setText('action-hint',diagnosis.summary);
+  setText('pause',state?.resume_requested ? '保持暂停' : '暂停对局');
+  setText('resume',state?.resume_requested ? '正在收尾…' : '恢复对局');
   $('resume').title = state?.paused ? diagnosis.summary || '' : '';
   if (diagnosticGameId !== state?.game_id) { $('diagnostic-panel').open = false; diagnosticGameId = state?.game_id; }
   $('diagnostic-panel').hidden = !token || Boolean(viewing);
@@ -119,7 +127,7 @@ async function refreshSnapshot() {
     setText('update-time', `最近更新 ${new Date().toLocaleTimeString('zh-CN',{hour12:false})} · 每 2 秒刷新`);
     if (previousPaused && previousGame === state?.game_id && !state.paused) { recoveryFailure = null; notice((state.phase === 'finished' ? '本局已结束，当前阶段：' : '对局已恢复，当前阶段：') + (labels.phases[state.phase] || state.phase)); }
     else if (!state?.paused && $('notice').textContent.startsWith('对局已暂停') && noticeKind !== 'error') notice('公开状态已同步。');
-    else if (Date.now() - noticeAt > 9000 && !(recoveryFailureVisible(recoveryFailure,state,serverId))) notice(!state ? '裁判服务在线。准备好模块后，可创建第一局。' : state.paused ? '对局已暂停，请查看下方暂停诊断和恢复条件。' : '公开状态已同步。');
+    else if (Date.now() - noticeAt > 9000 && !(recoveryFailureVisible(recoveryFailure,state,serverId))) notice(!state ? '裁判服务在线。准备好模块后，可创建第一局。' : state.paused ? state.resume_requested ? '恢复请求已收到，正在等待收尾，无需重复点击。' : '对局已暂停，请查看下方暂停诊断和恢复条件。' : '公开状态已同步。');
     return true;
   } catch (error) { connected = false; operator = null; notice(error.message,'error'); return false; }
   finally { polling = false; render(); }
@@ -170,8 +178,8 @@ async function mutation(action) {
     await sendAttempt({id,path:'/api/v1/games',body:JSON.stringify({protocol_version:'1.0',mode,runtime_mode:runtime}),headers:{'Idempotency-Key':id},serverId});
   } else {
     if (!activeId || state.phase === 'finished') return;
-    const caption = {pause:'暂停对局',resume:'恢复对局',exit:'结束本局'}[action];
-    if (!await confirmAction(caption,action === 'exit' ? '结束当前对局，不将尚未完成的游戏判为正常胜负。' : action === 'resume' ? '执行器必须空闲；恢复时会创建新的任务或确认窗口。' : '取消当前输入窗口并请求执行器停止；不能停止的播报可能继续完成。')) return;
+    const caption = {pause:state.resume_requested ? '取消等待恢复' : '暂停对局',resume:'恢复对局',exit:'结束本局'}[action];
+    if (!await confirmAction(caption,action === 'exit' ? '结束当前对局，不将尚未完成的游戏判为正常胜负。' : action === 'resume' ? '请求结束暂停收音并等待真实任务终态；收尾后执行这次恢复。状态未知时仍需核对，可用“保持暂停”撤销等待。' : state.resume_requested ? '撤销尚未完成的恢复请求，保持对局暂停。' : '取消当前输入窗口并请求执行器停止；不能停止的播报可能继续完成。')) return;
     if (!await refresh() || serverId !== originalServer || state?.game_id !== activeId || state?.input_epoch !== originalEpoch || state?.phase === 'finished') { notice('确认期间对局已变化，请重新核对。','warning'); return; }
     await sendAttempt({id,action,gameId:state.game_id,epoch:state.input_epoch,path:'/api/v1/events',body:JSON.stringify(controlEvent(action,state,id)),headers:{},serverId});
   }
@@ -185,6 +193,7 @@ $('auth-form').addEventListener('submit', async event => {
   finally { busy = false; await refresh(); }
 });
 $('lock').addEventListener('click',lock);
+$('runtime-mode').addEventListener('change',render);
 $('refresh').addEventListener('click',async () => { await refresh(); await archives(); });
 $('back-live').addEventListener('click',() => { viewing = null; archivedState = null; render(); });
 $('game-mode').addEventListener('change',() => setText('mode-description',$('game-mode').value === 'player_hides' ? '开局不看牌，锁定最终猜测后揭牌。' : '开局先让机器人识牌记住，玩家不看牌面。'));
@@ -236,3 +245,5 @@ $('export-diagnostics').addEventListener('click',async () => {
     notice('诊断 JSON 已导出；不包含令牌、牌值、语音原文或图片。');
   } catch(error) {notice(error.message,'error');}
 });
+
+$('run-preflight').addEventListener('click',async()=>{await refresh();$('preflight-panel').open=true;notice('已更新配置与任务自检；这不代表真实识别或动作质量已验收。');});

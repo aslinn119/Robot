@@ -125,9 +125,8 @@ def ambiguous(lab):
 
 def pause_resume(lab):
     lab.opening();lab.question();old=lab.take();lab.control('pause')
-    try:lab.control('resume');raise AssertionError('Resume unexpectedly accepted busy executor')
-    except Refusal as e:lab.check(e.code=='EXECUTOR_NOT_IDLE','Resume is blocked until terminal acknowledgement')
-    lab.fail(old);control=lab.take();lab.fail(control);lab.control('resume');lab.prompt();s=lab.state()
+    lab.control('resume');lab.check(lab.state().get('resume_requested') is True,'Explicit resume requests cancellation and waits for real terminal')
+    lab.fail(old);lab.prompt();s=lab.state()
     lab.check(not s['paused'] and s['remaining_questions']==7,'Resume preserves question budget after cancellation')
 
 def finish_new(lab):

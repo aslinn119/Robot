@@ -7,3 +7,5 @@
 .recovery-panel li small{display:block;color:#635a49;font-size:13px}.recovery-error{border-top:1px solid #e5c9a1;padding-top:10px;color:#a02929;font-weight:600}
 
 .recovery-panel summary{cursor:pointer;font-weight:600;line-height:1.6}.recovery-panel[open] summary{margin-bottom:12px}
+
+.next-step{padding:18px 22px;border-radius:14px;background:#173d58;color:white;display:grid;gap:8px;margin-bottom:16px}.next-step span{font-size:13px;opacity:.85}.next-step strong{font-size:19px;line-height:1.5}.preflight-panel{margin:16px 0;font-size:13px}.preflight-panel summary{cursor:pointer;font-weight:600}.preflight-panel ul{padding-left:18px}.preflight-panel li{margin:8px 0;line-height:1.5;overflow-wrap:anywhere}

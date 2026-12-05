@@ -2,6 +2,7 @@
 import copy
 import json
 from datetime import datetime
+from .coordinator import uid
 from .durable import DurableCoordinator
 from .transport import ProtocolError, OWNERS
 
@@ -11,12 +12,16 @@ def uuid_valid(value):
 
 
 class ManagedCoordinator(DurableCoordinator):
-    def __init__(self, tokens, directory, clock=None, enable_robot=False, listen_seconds=30):
+    def __init__(self, tokens, directory, clock=None, enable_robot=False, listen_seconds=30,
+                 *, enable_motion=False):
         if type(listen_seconds) is not int or not 5 <= listen_seconds <= 120:
             raise ValueError('listen_seconds must be an integer from 5 to 120')
         self.listen_window_ms = listen_seconds * 1000
         self.allow_robot = enable_robot
-        self.motion_enabled = False
+        if enable_motion and not enable_robot:
+            raise ValueError('自动动作需要启用实机模式')
+        self.motion_enabled = False  # 受管模式在播报入队时配对，旧触发分支保持关闭。
+        self.auto_motion = enable_motion
         if clock is None:
             super().__init__(tokens, directory)
         else:
@@ -94,8 +99,8 @@ class ManagedCoordinator(DurableCoordinator):
                                        runtime_mode=m.get('runtime_mode'), capabilities=m.get('capabilities', []),
                                        active_command_ids=m.get('active_command_ids', []))
                                 for r in 'ABD' for m in [self.modules.get(r, {})]},
-                    'robot_enabled': self.allow_robot, 'motion_enabled': False,
-                    'blocking_tasks': [dict(command_id=cid, game_id=t['command']['game_id'], target=t['command']['target'], command_type=t['command']['command_type'], status=t['status'], executor_state=t['executor_state'])
+                    'robot_enabled': self.allow_robot, 'motion_enabled': self.auto_motion,
+                    'blocking_tasks': [dict(command_id=cid, game_id=t['command']['game_id'], target=t['command']['target'], command_type=t['command']['command_type'], status=t['status'], executor_state=t['executor_state'], cancel_requested=t.get('cancel_requested',False), remaining_ms=max(0,int((self.deadlines.get(cid,self.clock())-self.clock())*1000)))
                                        for cid,t in self.tasks.items() if t['status'] in ('accepted','running') or t['executor_state']=='unknown']}
 
     def command(self, kind, payload):
@@ -109,6 +114,73 @@ class ManagedCoordinator(DurableCoordinator):
             command['timeout_ms'] = command['payload']['max_listen_ms'] + 5000
         return super().enqueue(command)
 
+    def say(self, text, purpose, after=None, answer_id=None):
+        if not self.auto_motion or self.state['runtime_mode'] != 'robot':
+            return super().say(text, purpose, after, answer_id)
+        if purpose == 'answer' and answer_id and text in ('是。', '不是。'):
+            action, lead = ('nod', .30) if text == '是。' else ('shake', .50)
+            self.motion_speech(action, 'spoken_answer', lead, text, purpose, after, answer_id)
+            return
+        if purpose == 'result':
+            outcome = (self.state['result'] or {}).get('outcome')
+            if outcome in ('guesser_win', 'hider_win'):
+                guessing = self.state['mode'] == 'player_hides'
+                won = outcome == ('guesser_win' if guessing else 'hider_win')
+                phrase = ('太好了，我猜对啦！' if guessing else '这局我赢了。') if won else '这局你赢了。'
+                self.motion_speech('celebrate' if won else 'bow', 'result', .90, phrase, purpose, after)
+                return
+        if purpose == 'question' and not self.state['history'] and not any(
+                t['command']['game_id'] == self.state['game_id']
+                and t['command']['command_type'] == 'motion.execute'
+                and t['command']['payload']['action'] == 'think' for t in self.tasks.values()):
+            motion = self.motion_speech('think', 'thinking', 1.90, '我想好了。', 'feedback')
+            # 首问同时等过渡播报结束和 D 完成回正。
+            question = self.command('speech.say', dict(text=text, purpose=purpose, answer_id=None, sync_group_id=None))
+            self.after_say[question] = after
+            self.tasks[question]['_after_motion'] = motion
+            self.deadlines[question] = self.clock() + 24.0
+            return
+        return super().say(text, purpose, after, answer_id)
+
+    def motion_speech(self, action, reason, lead, text, purpose, after=None, answer_id=None):
+        group = answer_id or uid()
+        motion = self.command('motion.execute', dict(action=action, reason=reason,
+                              answer_id=answer_id, sync_group_id=group))
+        speech = self.command('speech.say', dict(text=text, purpose=purpose,
+                              answer_id=answer_id, sync_group_id=group))
+        self.after_say[speech] = after
+        self.tasks[speech]['_motion_cue'] = dict(id=motion, lead=lead, start_by=self.clock() + 1.5)
+        return motion
+
+    def next(self, role, module, lane):
+        with self.lock:
+            result = super().next(role, module, lane)
+            command = result['command']
+            if module != 'A' or not command:
+                return result
+            task = self.tasks[command['command_id']]
+            if barrier := task.get('_after_motion'):
+                motion = self.tasks[barrier]
+                if motion['status'] in ('queued', 'accepted', 'running') or motion['executor_state'] == 'unknown':
+                    return {'command': None}
+            if cue := task.get('_motion_cue'):
+                motion = self.tasks[cue['id']]
+                now = self.clock()
+                if motion['status'] in ('running', 'succeeded') and '_started_at' in motion:
+                    if now < motion['_started_at'] + cue['lead']:
+                        return {'command': None}
+                elif motion['status'] in ('queued', 'accepted'):
+                    if now < cue['start_by']:
+                        return {'command': None}
+                    # D 未及时开工时放行语音，避免迟到动作追上下一轮。
+                    def skip():
+                        if motion['status'] == 'queued':
+                            motion.update(status='cancelled', remaining_ms=0)
+                        else:
+                            motion['cancel_requested'] = True
+                    self._transaction(skip)
+            return result
+
     def apply_result(self, command, result):
         super().apply_result(command, result)
         if command['command_type'] == 'speech.listen':
@@ -116,6 +188,9 @@ class ManagedCoordinator(DurableCoordinator):
 
     def handle_failure(self, command, payload):
         if self.state['paused']:
+            return
+        if self.auto_motion and command['command_type'] == 'motion.execute' and command['payload']['reason'] in ('spoken_answer', 'thinking'):
+            self.diagnostic('motion_failed', module='D', command_id=command['command_id'], command_type='motion.execute')
             return
         if command['command_type'] == 'speech.listen' and payload['status'] == 'failed' and (payload.get('error') or {}).get('code') == 'NO_SPEECH' and self.listen_failures < 2:
             self.listen_failures += 1
@@ -127,15 +202,19 @@ class ManagedCoordinator(DurableCoordinator):
         finally:
             self._pause_reason = None
 
-    def robot_requirements(self):
+    def robot_requirements(self, allow_busy=False):
         if not self.allow_robot:
             raise ProtocolError(503, 'ROBOT_MODE_DISABLED')
         needed = {'A': {'speech.say', 'speech.listen'}, 'B': {'vision.capture', 'registration.confirm'}, 'D': {'strategy.decide'}}
+        if self.auto_motion:
+            needed['D'].add('motion.execute')
         for role, capabilities in needed.items():
             module = self.modules.get(role)
             if not module or self.clock() - module['seen'] > 6:
                 raise ProtocolError(503, 'MODULE_OFFLINE')
-            if module['status'] != 'ready' or module.get('active_command_ids'):
+            if allow_busy and module['status'] not in ('ready','busy'):
+                raise ProtocolError(503, 'MODULE_NOT_READY')
+            if not allow_busy and (module['status'] != 'ready' or module.get('active_command_ids')):
                 raise ProtocolError(503, 'MODULE_NOT_READY')
             if not capabilities.issubset(module.get('capabilities', [])):
                 raise ProtocolError(503, 'CAPABILITY_UNAVAILABLE')
@@ -154,6 +233,11 @@ class ManagedCoordinator(DurableCoordinator):
                 raise ProtocolError(400, 'BAD_REQUEST')
             if key not in self.creates and body['runtime_mode'] == 'robot':
                 self.robot_requirements()
+            if key not in self.creates and self.auto_motion and self.state and self.state['phase'] == 'finished' and any(
+                    t['status'] == 'queued' and t['command']['game_id'] == self.state['game_id']
+                    and t['command']['payload'].get('purpose', t['command']['payload'].get('reason')) == 'result'
+                    for t in self.tasks.values()):
+                raise ProtocolError(409, 'EXECUTOR_NOT_IDLE')
             def operation():
                 response, replay = super(ManagedCoordinator, self).create_game(role, body, key)
                 if not replay:
@@ -163,6 +247,7 @@ class ManagedCoordinator(DurableCoordinator):
 
     def finish(self, outcome, reason, number):
         # All endings clean old work, but never manufacture a physical terminal acknowledgement.
+        self.state['resume_requested'] = False
         gid = self.state['game_id']
         for task in self.tasks.values():
             if task['command']['game_id'] != gid:
@@ -306,13 +391,34 @@ class ManagedCoordinator(DurableCoordinator):
         return response, False
 
     def control(self, action):
-        if action == 'resume':
-            if any(t['status'] in ('accepted','running') or t['executor_state'] == 'unknown' for t in self.tasks.values()):
+        if action == 'pause' and self.state and self.state['paused'] and self.state.get('resume_requested'):
+            self.state.update(resume_requested=False, resume_wait_error=None)
+            self.diagnostic('resume_cancelled')
+            return
+        if action == 'resume' and self.state and self.state['paused']:
+            if any(t['executor_state'] == 'unknown' for t in self.tasks.values()):
                 raise ProtocolError(409, 'EXECUTOR_NOT_IDLE')
-            if self.state and self.state['runtime_mode'] == 'robot':
-                self.robot_requirements()
+            if self.state['runtime_mode'] == 'robot':
+                self.robot_requirements(allow_busy=True)
+            busy = any(t['status'] in ('accepted','running') for t in self.tasks.values())
+            if self.state['runtime_mode'] == 'robot':
+                busy = busy or any(m['status'] != 'ready' or m.get('active_command_ids') for m in self.modules.values())
+            if busy:
+                first = not self.state.get('resume_requested')
+                self.state.update(resume_requested=True, resume_wait_error=None)
+                for task in self.tasks.values():
+                    cmd = task['command']
+                    if task['status'] in ('accepted','running'):
+                        task['cancel_requested'] = True
+                    elif task['status'] == 'queued' and cmd['command_type'] == 'speech.listen':
+                        task.update(status='cancelled', remaining_ms=0)
+                if first:
+                    self.diagnostic('resume_waiting')
+                return
+            self.state.update(resume_requested=False, resume_wait_error=None)
         pause_reason = None
         if action == 'pause':
+            self.state.update(resume_requested=False, resume_wait_error=None)
             pause_reason = getattr(self, '_pause_reason', None)
             if not pause_reason:
                 expired = [t for t in self.tasks.values() if t['status'] == 'expired' and t['command']['game_id'] == self.state['game_id'] and t['command']['input_epoch'] == self.state['input_epoch']]
@@ -330,6 +436,26 @@ class ManagedCoordinator(DurableCoordinator):
             self.listen_failures = 0
         return result
 
+    def complete_requested_resume(self):
+        if not self.state or not self.state['paused'] or not self.state.get('resume_requested'):
+            return
+        if any(t['executor_state'] == 'unknown' for t in self.tasks.values()):
+            self.state.update(resume_requested=False, resume_wait_error='EXECUTOR_NOT_IDLE')
+            self.diagnostic('resume_wait_failed', code='EXECUTOR_NOT_IDLE')
+            return
+        if self.state['runtime_mode'] == 'robot':
+            try:
+                self.robot_requirements(allow_busy=True)
+            except ProtocolError as error:
+                self.state.update(resume_requested=False, resume_wait_error=error.code)
+                self.diagnostic('resume_wait_failed', code=error.code)
+                return
+        if any(t['status'] in ('accepted','running') for t in self.tasks.values()):
+            return
+        if self.state['runtime_mode'] == 'robot' and any(m['status'] != 'ready' or m.get('active_command_ids') for m in self.modules.values()):
+            return
+        self.control('resume')
+
     def tick(self):
         expired = super().tick()
         def pause_if_lost():
@@ -340,4 +466,7 @@ class ManagedCoordinator(DurableCoordinator):
         with self.lock:
             if self.state and self.state['phase'] != 'finished' and not self.state['paused'] and any(self.clock()-m['seen']>6 for m in self.modules.values()):
                 self._transaction(pause_if_lost)
+        with self.lock:
+            if self.state and self.state.get('resume_requested'):
+                self._transaction(self.complete_requested_resume)
         return expired

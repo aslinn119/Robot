@@ -195,13 +195,16 @@ class ManagedTests(unittest.TestCase):
         pause.update(game_id=state['game_id'],input_epoch=state['input_epoch'])
         self.c.event('C',pause,'')
         self.assertIsNone(self.c.next('A','A','main')['command'])
-        self.assert_code('EXECUTOR_NOT_IDLE',lambda:self.c.control('resume'))
+        self.c.control('resume')
+        self.assertTrue(self.c.state['resume_requested'])
         result,_=self.c.event('A',self.envelope('A','task.result',dict(status='success',result={'spoken':True},error=None),cmd),self.ids['A'])
         self.assertEqual(result['disposition'],'ignored_for_game')
         self.assertTrue(self.c.state['paused'])
         self.assertEqual(self.c.state['remaining_questions'],7)
-        next_cmd=self.c.next('A','A','main')['command']
-        self.assertEqual(next_cmd['payload']['allowed_intents'],['resume','exit','help'])
+        self.c.tick()
+        self.assertFalse(self.c.state['paused'])
+        next_cmd=self.c.next('D','D','strategy')['command']
+        self.assertEqual(next_cmd['command_type'],'strategy.decide')
 
     def test_robot_create_retry_survives_offline(self):
         key=uuid4().hex;body=dict(protocol_version='1.0',mode='player_hides',runtime_mode='robot')

@@ -69,3 +69,29 @@ test('timeline describes pause cause and exact binding differences',()=>{
  assert.match(text,/回执被拒绝/);assert.match(text,/原任务代次 8/);assert.match(text,/回执=null/);
  assert.match(diagnosticEventText({kind:'paused',reason:'MODULE_OFFLINE',modules:['A','D']}),/模块心跳离线/);
 });
+import {nextStep,preflight} from '../web/console/model.mjs';
+test('next actor follows phase, speech and motion without exposing private card',()=>{
+ const s={game_id:'g',phase:'waiting_answer',paused:false};
+ assert.match(nextStep(s,{}).title,/直接回答/);
+ assert.equal(nextStep(s,{blocking_tasks:[{game_id:'g',command_type:'speech.say'}]}).owner,'A / 机器人');
+ assert.equal(nextStep(s,{blocking_tasks:[{game_id:'g',command_type:'motion.execute'}]}).owner,'D / 机器人');
+ assert.match(nextStep({...s,phase:'reveal_capture'},{}).title,/最初藏/);
+ assert.match(nextStep({...s,phase:'registration_confirm',secret:9},{}).title,/私密界面/);
+});
+test('requested resume disables repeated resume and enables keep paused',()=>{
+ const s={game_id:'g',phase:'paused',paused:true,resume_requested:true};
+ assert.equal(allowedControls(s,true).resume,false);assert.equal(allowedControls(s,true).pause,true);
+ assert.match(nextStep(s,{}).title,/正在收尾/);
+});
+test('preflight requires real motion capability and mode, not just ready heartbeats',()=>{
+ const o=readyOperator();o.motion_enabled=true;
+ const data={state:null,operator:o,health:{modules:{A:'ready',B:'ready',D:'ready'}},connected:true,runtimeMode:'robot'};
+ assert.equal(preflight(data).ready,false);
+ o.modules.D.capabilities.push('motion.execute');o.modules.D.runtime_mode='robot';
+ assert.equal(preflight(data).ready,true);
+ o.blocking_tasks=[{executor_state:'unknown'}];assert.equal(preflight(data).ready,false);
+});
+test('preflight locked or disconnected never certifies readiness',()=>{
+ assert.equal(preflight({state:null,operator:null,health:null,connected:false,runtimeMode:'robot'}).ready,false);
+ assert.match(nextStep(null,null,false).title,/连接中断/);
+});
