@@ -1,14 +1,14 @@
-import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible} from './model.mjs';
+import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText} from './model.mjs';
 const $ = id => document.getElementById(id);
 let token = '', health = null, state = null, operator = null, viewing = null, archivedState = null;
 let busy = false, polling = false, connected = false, serverId = null, uncertain = null, noticeAt = 0;
-let pendingRefresh = null, recoveryFailure = null, noticeKind = '';
+let pendingRefresh = null, recoveryFailure = null, noticeKind = '', diagnostics = null, diagnosticsUnavailable = false;
 const roles = ['A','B','D'];
 function uuid() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
 }
 function notice(text, kind = '') { noticeKind = kind; $('notice').textContent = text; $('notice').className = `notice ${kind}`; noticeAt = Date.now(); }
-function lock() { token = ''; operator = null; recoveryFailure = null; $('token').value = ''; render(); }
+function lock() { token = ''; operator = null; recoveryFailure = null; diagnostics = null; $('token').value = ''; render(); }
 async function api(path, options = {}) {
   const headers = {...options.headers};
   if (options.auth && token) headers.Authorization = `Bearer ${token}`;
@@ -80,6 +80,14 @@ function render() {
   setText('recovery-error', recoveryFailure ? `上次恢复被拒绝：${recoveryFailure.message}（${recoveryFailure.code}）。当前条件见上方；处理后可重新尝试。` : '');
   if (!viewing && token && connected && !uncertain && state?.paused) setText('action-hint',diagnosis.summary);
   $('resume').title = state?.paused ? diagnosis.summary || '' : '';
+  $('diagnostic-panel').hidden = !token || Boolean(viewing);
+  const diagCurrent = diagnostics && diagnostics.game_id === state?.game_id && diagnostics.server_instance_id === serverId;
+  const rows = diagCurrent ? diagnostics.events || [] : [];
+  const pause = [...rows].reverse().find(row => row.kind === 'paused');
+  setText('pause-origin', state?.paused ? (pause ? '最近暂停记录：' + diagnosticEventText(pause) : '暂无本次暂停原因记录；旧版本产生的事件不能事后补造。') : '当前未暂停，可查看本局最近任务事件。');
+  setText('diagnostic-status', diagnosticsUnavailable ? '当前服务尚未提供诊断接口，或诊断暂不可用。升级后需协调重启裁判才能记录新事件；当前对局不受页面升级影响。' : '仅显示本局最近 20 条事件；导出最多 200 条，不包含语音原文、牌值、图片或令牌。');
+  $('diagnostic-events').replaceChildren(...rows.slice(-20).reverse().map(row => {const li=document.createElement('li');li.textContent=diagnosticEventText(row);return li;}));
+  $('export-diagnostics').disabled = !token || !connected || !diagCurrent;
   $('uncertain').hidden = !uncertain;
   if (uncertain) { setText('uncertain-text', `请求 ${uncertain.id} 的结果尚未确认。请核对当前状态，或原样重试；不要重复创建新请求。`); $('retry').disabled = busy || !connected || uncertain.serverId !== serverId || !token; }
   setText('server-instance', `服务实例 ${serverId?.slice(0,12) || '—'}`);
@@ -97,11 +105,16 @@ async function refreshSnapshot() {
     const previousGame = state?.game_id;
     health = results[0].value.data; state = results[1].value.data.state;
     if (serverId && serverId !== health.server_instance_id) { viewing = null; archivedState = null; notice('裁判服务已重启，请核对当前状态；不会自动重发上次操作。','warning'); }
+    if (serverId !== health.server_instance_id) diagnostics = null;
     serverId = health.server_instance_id; connected = true;
     if (token) {
       try { operator = (await api('/api/v1/operator/modules',{auth:true})).data; state = (await api('/api/v1/state/public')).data.state; }
       catch (error) { operator = null; notice(error.message,'error'); }
     }
+    if (token) {
+      try { diagnostics = (await api('/api/v1/operator/diagnostics',{auth:true})).data; diagnosticsUnavailable = false; }
+      catch { diagnostics = null; diagnosticsUnavailable = true; }
+    } else diagnostics = null;
     setText('update-time', `最近更新 ${new Date().toLocaleTimeString('zh-CN',{hour12:false})} · 每 2 秒刷新`);
     if (previousPaused && previousGame === state?.game_id && !state.paused) { recoveryFailure = null; notice((state.phase === 'finished' ? '本局已结束，当前阶段：' : '对局已恢复，当前阶段：') + (labels.phases[state.phase] || state.phase)); }
     else if (!state?.paused && $('notice').textContent.startsWith('对局已暂停') && noticeKind !== 'error') notice('公开状态已同步。');
@@ -211,3 +224,14 @@ $('export-summary').addEventListener('click',() => { if (connected) downloadRepo
 render(); await refresh(); await archives();
 let archivePoll = 0;
 setInterval(async () => { await refresh(); if (++archivePoll % 5 === 0) await archives(); },2000);
+
+$('export-diagnostics').addEventListener('click',async () => {
+  if (!token || viewing || !connected) return;
+  try {
+    const report = (await api('/api/v1/operator/diagnostics',{auth:true})).data;
+    const blob = new Blob([JSON.stringify(report,null,2)],{type:'application/json;charset=utf-8'});
+    const url = URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`roban_diagnostics_${report.game_id || 'idle'}.json`;
+    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    notice('诊断 JSON 已导出；不包含令牌、牌值、语音原文或图片。');
+  } catch(error) {notice(error.message,'error');}
+});

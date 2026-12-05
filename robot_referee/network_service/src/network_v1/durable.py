@@ -14,7 +14,7 @@ from .transport import ProtocolError
 class DurableCoordinator(Coordinator):
     FIELDS = ('tasks', 'receipts', 'modules', 'state', 'secret', 'seed',
               'lie_used', 'creates', 'after_say', 'last_answer', 'deadlines', 'archives',
-              'candidate', 'mismatch_count', 'capture_attempt', 'evidence', 'evidence_requests', 'exit_context', 'retired_instances', 'reset_audit', 'listen_failures', 'answer_corrections')
+              'candidate', 'mismatch_count', 'capture_attempt', 'evidence', 'evidence_requests', 'exit_context', 'retired_instances', 'reset_audit', 'listen_failures', 'answer_corrections', 'diagnostic_events')
 
     def __init__(self, tokens, directory, clock=time.monotonic):
         super().__init__(tokens)
@@ -26,12 +26,14 @@ class DurableCoordinator(Coordinator):
         self.retired_instances = {}
         self.reset_audit = []
         self.listen_failures = 0
+        self.diagnostic_events = []
         if self.path.exists():
             saved = json.loads(self.path.read_text(encoding='utf-8'))
             if saved.get('format') != 1:
                 raise ValueError('Unsupported network journal format')
             self.retired_instances = saved.get('retired_instances', {})
             self.reset_audit = saved.get('reset_audit', [])
+            self.diagnostic_events = saved.get('diagnostic_events', [])[-2000:]
             for row in saved.get('reset_receipts', []):
                 self.receipts[('C', row['request_id'])] = (row['fingerprint'], row['response'])
             self.creates = saved['creates']
@@ -67,7 +69,7 @@ class DurableCoordinator(Coordinator):
                            lie_used=self.lie_used, tasks=self.tasks, candidate=self.candidate, mismatch_count=self.mismatch_count, listen_failures=self.listen_failures,
                            receipts=[dict(source=k[0], request_id=k[1], fingerprint=v[0], response=v[1])
                                      for k, v in self.receipts.items()])
-        data = dict(format=1, server_instance_id=self.instance, creates=self.creates,
+        data = dict(diagnostic_events=self.diagnostic_events, format=1, server_instance_id=self.instance, creates=self.creates,
                     archives=self.archives, current=current, evidence=self.evidence, evidence_requests=self.evidence_requests, retired_instances=self.retired_instances, reset_audit=self.reset_audit,
                     reset_receipts=[dict(request_id=k[1],fingerprint=v[0],response=v[1]) for k,v in self.receipts.items() if k[0]=='C' and json.loads(v[0]).get('event_type')=='control.module_reset'])
         encoded = json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2)

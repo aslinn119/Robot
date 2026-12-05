@@ -63,3 +63,9 @@ test('resume rejection belongs only to same paused game, epoch and service',()=>
  assert.equal(recoveryFailureVisible(f,paused,'s'),true);
  for(const [state,server] of [[{...paused,paused:false},'s'],[{...paused,input_epoch:3},'s'],[{...paused,game_id:'other'},'s'],[paused,'new']]) assert.equal(recoveryFailureVisible(f,state,server),false);
 });
+import {diagnosticEventText} from '../web/console/model.mjs';
+test('timeline describes pause cause and exact binding differences',()=>{
+ const text=diagnosticEventText({kind:'result_rejected',module:'A',code:'STALE_INPUT',input_epoch:9,command_epoch:8,command_id:'task1',differences:[{field:'result.question_id',expected:'qid',actual:null}]});
+ assert.match(text,/回执被拒绝/);assert.match(text,/原任务代次 8/);assert.match(text,/回执=null/);
+ assert.match(diagnosticEventText({kind:'paused',reason:'MODULE_OFFLINE',modules:['A','D']}),/模块心跳离线/);
+});

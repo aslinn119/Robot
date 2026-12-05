@@ -152,6 +152,8 @@ def create_server(transport,port=8780,host='127.0.0.1'):
                 if len(parts)==6 and parts[1:4]==['api','v1','games'] and parts[5]=='public' and hasattr(transport,'game_public'):
                     self.send_json(200,'OK',{'state':transport.game_public(parts[4])});return
                 role=transport.authorize(self.headers.get('Authorization',''))
+                if url.path=='/api/v1/operator/diagnostics' and hasattr(transport,'operator_diagnostics'):
+                    self.send_json(200,'OK',transport.operator_diagnostics(role));return
                 if url.path=='/api/v1/operator/modules' and hasattr(transport,'operator_modules'):
                     self.send_json(200,'OK',transport.operator_modules(role));return
                 if len(parts)==5 and parts[1:4]==['api','v1','evidence'] and hasattr(transport,'evidence_image'):

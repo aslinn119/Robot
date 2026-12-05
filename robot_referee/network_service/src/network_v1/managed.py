@@ -22,6 +22,53 @@ class ManagedCoordinator(DurableCoordinator):
         else:
             super().__init__(tokens, directory, clock)
 
+    def diagnostic(self, kind, **fields):
+        row = dict(at=datetime.now().astimezone().isoformat(timespec='seconds'), kind=kind,
+                   game_id=self.state['game_id'] if self.state else None,
+                   input_epoch=self.state['input_epoch'] if self.state else None, source=getattr(self, '_diagnostic_source', 'system'), **fields)
+        self.diagnostic_events.append(row)
+        del self.diagnostic_events[:-2000]
+
+    def operator_diagnostics(self, role):
+        if role != 'C':
+            raise ProtocolError(403, 'FORBIDDEN')
+        with self.lock:
+            gid = self.state['game_id'] if self.state else None
+            rows = [r for r in self.diagnostic_events if r['game_id'] == gid][-200:]
+            return dict(format_version=1, server_instance_id=self.instance,
+                        generated_at=datetime.now().astimezone().isoformat(timespec='seconds'),
+                        game_id=gid, input_epoch=self.state['input_epoch'] if self.state else None,
+                        phase=self.state['phase'] if self.state else None,
+                        operator=self.operator_modules(role), events=copy.deepcopy(rows))
+
+    def rejected_event_diagnostic(self, role, event, instance, error):
+        # Only record an authenticated, bound executor's known task. Never store raw text/payload.
+        if not isinstance(event, dict) or role not in ('A','B','D') or self.modules.get(role, {}).get('instance') != instance:
+            return
+        task = self.tasks.get(event.get('command_id'))
+        if not task or task['command']['target'] != role or event.get('event_type') != 'task.result':
+            return
+        if not uuid_valid(event.get('request_id')):
+            return
+        if any(r.get('request_id') == event['request_id'] and r.get('module') == role and r.get('code') == error.code for r in self.diagnostic_events):
+            return
+        cmd = task['command']
+        def safe(value, key):
+            if value is None or (key in ('input_epoch','pending_version') and type(value) is int):
+                return value
+            return value if uuid_valid(value) else '<invalid>'
+        differences = []
+        for key in ('game_id','input_epoch'):
+            if event.get(key) != cmd[key] or (key == 'input_epoch' and type(event.get(key)) is not int):
+                differences.append(dict(field=key, expected=safe(cmd[key],key), actual=safe(event.get(key),key)))
+        result = (event.get('payload') or {}).get('result') if isinstance(event.get('payload'),dict) else None
+        if cmd['command_type'] == 'speech.listen' and isinstance(result,dict):
+            for key in ('question_id','pending_id','pending_version'):
+                if result.get(key) != cmd['payload'].get(key):
+                    differences.append(dict(field='result.'+key, expected=safe(cmd['payload'].get(key),key), actual=safe(result.get(key),key)))
+        self.diagnostic('result_rejected', module=role, command_id=cmd['command_id'], command_type=cmd['command_type'],
+                        command_epoch=cmd['input_epoch'], request_id=event['request_id'], code=error.code, differences=differences)
+
     def health(self):
         with self.lock:
             states = {r: self.modules.get(r, {}).get('status', 'offline') for r in 'ABD'}
@@ -65,7 +112,11 @@ class ManagedCoordinator(DurableCoordinator):
             self.listen_failures += 1
             self.say('没有收到回答，请在提示后再说一次。', 'feedback', 'listen')
             return
-        super().handle_failure(command, payload)
+        self._pause_reason = dict(reason='TASK_FAILED', module=command['target'], command_id=command['command_id'], command_type=command['command_type'], code=(payload.get('error') or {}).get('code') if (payload.get('error') or {}).get('code') in ('NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','CANCELLED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
+        try:
+            super().handle_failure(command, payload)
+        finally:
+            self._pause_reason = None
 
     def robot_requirements(self):
         if not self.allow_robot:
@@ -132,13 +183,34 @@ class ManagedCoordinator(DurableCoordinator):
             if heartbeat:
                 self.heartbeat_check(role, event, instance)
             result, replay = super(ManagedCoordinator, self).event(role, event, instance)
+            if not replay and event.get('event_type') in ('task.accepted','task.started','task.result'):
+                task = self.tasks.get(event.get('command_id'))
+                if task:
+                    cmd = task['command']
+                    self.diagnostic(event['event_type'], module=role, command_id=cmd['command_id'], command_type=cmd['command_type'], command_epoch=cmd['input_epoch'], disposition=result.get('disposition'), status=task['status'])
             if heartbeat and not replay:
                 module = self.modules[role]
                 module.update(seen=self.clock(), runtime_mode=event['payload']['runtime_mode'],
                               capabilities=copy.deepcopy(event['payload']['capabilities']),
                               active_command_ids=list(event['payload']['active_command_ids']))
             return result, replay
-        return self._transaction(operation)
+        def invoked():
+            previous = getattr(self, '_diagnostic_source', 'system')
+            self._diagnostic_source = role
+            try:
+                return operation()
+            finally:
+                self._diagnostic_source = previous
+        try:
+            return self._transaction(invoked)
+        except ProtocolError as error:
+            if error.code != 'JOURNAL_UNAVAILABLE':
+                with self.lock:
+                    try:
+                        self._transaction(lambda: self.rejected_event_diagnostic(role, event, instance, error))
+                    except ProtocolError:
+                        pass  # Diagnostics must not replace the original protocol error.
+            raise
 
     def reset_event(self, role, event):
         if role != 'C' or event.get('source') != 'C':
@@ -193,7 +265,21 @@ class ManagedCoordinator(DurableCoordinator):
                 raise ProtocolError(409, 'EXECUTOR_NOT_IDLE')
             if self.state and self.state['runtime_mode'] == 'robot':
                 self.robot_requirements()
+        pause_reason = None
+        if action == 'pause':
+            pause_reason = getattr(self, '_pause_reason', None)
+            if not pause_reason:
+                expired = [t for t in self.tasks.values() if t['status'] == 'expired' and t['command']['game_id'] == self.state['game_id'] and t['command']['input_epoch'] == self.state['input_epoch']]
+                lost = [r for r,m in self.modules.items() if self.clock()-m['seen'] > 6]
+                if expired:
+                    cmd = expired[-1]['command']
+                    pause_reason = dict(reason='TASK_TIMEOUT', module=cmd['target'], command_id=cmd['command_id'], command_type=cmd['command_type'])
+                elif lost:
+                    pause_reason = dict(reason='MODULE_OFFLINE', modules=lost)
+                else:
+                    pause_reason = dict(reason='EXPLICIT_PAUSE')
         result = super().control(action)
+        self.diagnostic('paused' if action == 'pause' else action, **(pause_reason or {}))
         if action == 'resume':
             self.listen_failures = 0
         return result
