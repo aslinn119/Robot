@@ -29,6 +29,10 @@ class ManagedCoordinator(DurableCoordinator):
         self.diagnostic_events.append(row)
         del self.diagnostic_events[:-2000]
 
+    def module_notices(self, role, module):
+        from .notices import module_notices
+        return module_notices(self, role, module)
+
     def operator_diagnostics(self, role):
         if role != 'C':
             raise ProtocolError(403, 'FORBIDDEN')
@@ -42,6 +46,11 @@ class ManagedCoordinator(DurableCoordinator):
                         operator=self.operator_modules(role), events=copy.deepcopy(rows))
 
     def rejected_event_diagnostic(self, role, event, instance, error):
+        if (isinstance(event,dict) and role in ('A','B','D') and event.get('event_type')=='module.heartbeat'
+                and error.code in ('MODULE_CONFLICT','INSTANCE_RETIRED') and uuid_valid(instance)):
+            if not any(r.get('kind')=='connection_rejected' and r.get('module')==role and r.get('instance_id')==instance and r.get('code')==error.code for r in self.diagnostic_events):
+                self.diagnostic('connection_rejected',module=role,instance_id=instance,code=error.code)
+            return
         # Only record an authenticated, bound executor's known task. Never store raw text/payload.
         if not isinstance(event, dict) or role not in ('A','B','D') or self.modules.get(role, {}).get('instance') != instance:
             return
@@ -222,6 +231,9 @@ class ManagedCoordinator(DurableCoordinator):
                 if task:
                     cmd = task['command']
                     self.diagnostic(event['event_type'], module=role, command_id=cmd['command_id'], command_type=cmd['command_type'], command_epoch=cmd['input_epoch'], disposition=result.get('disposition'), status=task['status'])
+                    if event['event_type']=='task.result' and task['status']=='failed' and self.state and cmd['game_id']==self.state['game_id'] and cmd['input_epoch']==self.state['input_epoch']:
+                        code=(event['payload'].get('error') or {}).get('code')
+                        self.diagnostic('task_fault',module=role,command_id=cmd['command_id'],command_type=cmd['command_type'],code=code if code in ('NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
             if heartbeat and not replay:
                 module = self.modules[role]
                 module.update(seen=self.clock(), runtime_mode=event['payload']['runtime_mode'],

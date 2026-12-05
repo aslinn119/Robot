@@ -1,3 +1,5 @@
+> 2026-12-05：新增 A/B/D 自己可读的故障提示通道与终端监听脚本，见 [MODULE_NOTICES.md](docs/MODULE_NOTICES.md)。后端需协调重启启用。
+
 > 2026-12-05：新增独立 HTTP 模拟验收与 Markdown/JSON 报告；不连接正式 8780，不占用 A/B/D。见 [MOCK_ACCEPTANCE.md](docs/MOCK_ACCEPTANCE.md)。
 
 > 2026-12-05：C 重启后强制 A/B/D 使用新实例号重连，旧实例心跳被拒绝；与仅结束一局保持在线分开处理。需协调重启启用。
