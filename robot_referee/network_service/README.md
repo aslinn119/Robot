@@ -1,3 +1,5 @@
+> 2026-12-05：修正揭牌 5 秒窗口过短和暂停时泛化重说提示，识牌 20 秒另加 5 秒回传余量，详见 [REVEAL_RECOVERY.md](docs/REVEAL_RECOVERY.md)。需协调重启生效。
+
 > 2026-12-05：新增 A/B/D 自己可读的故障提示通道与终端监听脚本，见 [MODULE_NOTICES.md](docs/MODULE_NOTICES.md)。后端需协调重启启用。
 
 > 2026-12-05：新增独立 HTTP 模拟验收与 Markdown/JSON 报告；不连接正式 8780，不占用 A/B/D。见 [MOCK_ACCEPTANCE.md](docs/MOCK_ACCEPTANCE.md)。

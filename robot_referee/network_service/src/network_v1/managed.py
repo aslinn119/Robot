@@ -121,7 +121,7 @@ class ManagedCoordinator(DurableCoordinator):
             self.listen_failures += 1
             self.say('没有收到回答，请在提示后再说一次。', 'feedback', 'listen')
             return
-        self._pause_reason = dict(reason='TASK_FAILED', module=command['target'], command_id=command['command_id'], command_type=command['command_type'], code=(payload.get('error') or {}).get('code') if (payload.get('error') or {}).get('code') in ('NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','CANCELLED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
+        self._pause_reason = dict(reason='TASK_FAILED', module=command['target'], command_id=command['command_id'], command_type=command['command_type'], code=(payload.get('error') or {}).get('code') if (payload.get('error') or {}).get('code') in ('NO_CARD','NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','CANCELLED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
         try:
             super().handle_failure(command, payload)
         finally:
@@ -233,7 +233,7 @@ class ManagedCoordinator(DurableCoordinator):
                     self.diagnostic(event['event_type'], module=role, command_id=cmd['command_id'], command_type=cmd['command_type'], command_epoch=cmd['input_epoch'], disposition=result.get('disposition'), status=task['status'])
                     if event['event_type']=='task.result' and task['status']=='failed' and self.state and cmd['game_id']==self.state['game_id'] and cmd['input_epoch']==self.state['input_epoch']:
                         code=(event['payload'].get('error') or {}).get('code')
-                        self.diagnostic('task_fault',module=role,command_id=cmd['command_id'],command_type=cmd['command_type'],code=code if code in ('NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
+                        self.diagnostic('task_fault',module=role,command_id=cmd['command_id'],command_type=cmd['command_type'],code=code if code in ('NO_CARD','NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
             if heartbeat and not replay:
                 module = self.modules[role]
                 module.update(seen=self.clock(), runtime_mode=event['payload']['runtime_mode'],

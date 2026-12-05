@@ -55,7 +55,7 @@ class GameCoordinator(Coordinator):
     def command(self, kind, payload):
         if kind not in ('vision.capture', 'registration.confirm'):
             return super().command(kind, payload)
-        command = dict(protocol_version='1.0', command_id=uid(), game_id=self.state['game_id'], input_epoch=self.state['input_epoch'], target='B', command_type=kind, timeout_ms=30000 if kind == 'registration.confirm' else 5000, payload=payload)
+        command = dict(protocol_version='1.0', command_id=uid(), game_id=self.state['game_id'], input_epoch=self.state['input_epoch'], target='B', command_type=kind, timeout_ms=30000 if kind == 'registration.confirm' else 20000, payload=payload)
         self.enqueue(command)
         return command['command_id']
 
@@ -176,7 +176,7 @@ class GameCoordinator(Coordinator):
                 raise ProtocolError(409, 'INVALID_STRATEGY')
             self.pending('final_submit', number=r['number'])
             self.state['phase'] = 'waiting_final_confirm'
-            self.say('最终猜测%s，请确认。' % r['number'], 'confirmation', 'listen')
+            self.say('我最终猜测是%s。请先将卡牌正面的识别标记完整朝向摄像头，摆好并保持不动，再说确认，我就开始识牌。' % r['number'], 'confirmation', 'listen')
         else:
             raise ProtocolError(400, 'BAD_RESULT')
 
@@ -192,7 +192,11 @@ class GameCoordinator(Coordinator):
         if intent == 'unsupported':
             if r['reason'] not in ('ambiguous','unsupported') or any(r[k] is not None for k in ('comparison','number','answer')):
                 raise ProtocolError(400,'BAD_RESULT')
-            self.say('请重说本次操作。','feedback','listen')
+            if self.state['paused']:
+                text = '当前对局已暂停。' + ('请把卡牌正面的识别标记完整朝向摄像头并保持不动，然后说恢复，或在工作台点击恢复对局。说是或不是不会恢复。' if self.state.get('resume_phase') == 'reveal_capture' else '请说恢复、退出或帮助，或使用工作台操作。')
+            else:
+                text = '请重说本次操作。'
+            self.say(text,'feedback','listen')
             return
         if intent not in window['allowed_intents'] or r['comparison'] is not None or r['number'] is not None or r['reason'] is not None or (type(r['answer']) is not bool if intent in ('answer','correct_answer') else r['answer'] is not None):
             raise ProtocolError(400,'BAD_RESULT')
@@ -200,7 +204,8 @@ class GameCoordinator(Coordinator):
         if intent in ('pause','resume'):
             self.control(intent)
         elif intent == 'help':
-            self.say('问题播完后直接回答是或不是；更正上一题时请明确说上一题。','feedback','listen')
+            text = '当前已暂停，请说恢复或退出；揭牌前请将卡牌标记朝向摄像头并保持不动。' if s['paused'] else '问题播完后直接回答是或不是；更正上一题时请明确说上一题。'
+            self.say(text,'feedback','listen')
         elif intent == 'repeat_last':
             self.say(self.last_answer['text'] if self.last_answer else '请继续。','feedback','listen')
         elif intent == 'exit':

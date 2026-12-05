@@ -153,7 +153,7 @@ class DurableCoordinator(Coordinator):
                 marker = '_accepted_at' if event['event_type'] == 'task.accepted' else '_started_at'
                 if marker not in task:
                     task[marker] = self.clock()
-                    self.deadlines[cid] = self.clock() + (3.0 if marker == '_accepted_at' else task['command']['timeout_ms'] / 1000.0)
+                    self.deadlines[cid] = self.clock() + (3.0 if marker == '_accepted_at' else task['command']['timeout_ms'] / 1000.0 + (5.0 if task['command']['command_type'] == 'vision.capture' else 0.0))
             return result, replay
         return self._transaction(operation)
 
