@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {pendingText,resultText,controlEvent,resetEvent,allowedControls} from '../web/console/model.mjs';
+
+test('private registration and early result fields never appear in display text', () => {
+  assert.equal(pendingText({kind:'register',number:9}),'私密识牌确认中，牌值不公开。');
+  assert.equal(resultText({phase:'waiting_question',result:{outcome:'guesser_win',revealed_number:9,lie_count:1}}),'');
+});
+test('finished results may reveal the final public audit', () => {
+  assert.match(resultText({phase:'finished',result:{outcome:'guesser_win',revealed_number:7,lie_count:1}}),/真实数字 7/);
+});
+test('controls bind the latest game and epoch, while historical views stay read-only', () => {
+  const state={game_id:'a'.repeat(32),input_epoch:3,phase:'paused',paused:true};
+  const event=controlEvent('resume',state,'b'.repeat(32));
+  assert.equal(event.input_epoch,3);assert.equal(event.game_id,state.game_id);
+  assert.deepEqual(allowedControls(state,true,true),{create:false,pause:false,resume:false,exit:false});
+  assert.equal(allowedControls(state,true).resume,true);
+  assert.equal(allowedControls(state,false).resume,false);
+});
+test('module reset without an active game uses null bindings and explicit idle acknowledgement', () => {
+  const event=resetEvent('D','d'.repeat(32),{phase:'finished',game_id:'a'.repeat(32)},'e'.repeat(32));
+  assert.equal(event.game_id,null);assert.equal(event.input_epoch,null);
+  assert.equal(event.payload.confirmed_idle,true);
+  assert.throws(() => resetEvent('C','d'.repeat(32),null,'e'.repeat(32)));
+});
+import {recoveryDiagnostics,recoveryFailureVisible} from '../web/console/model.mjs';
+const paused={game_id:'g',input_epoch:2,phase:'paused',paused:true,runtime_mode:'robot'};
+const readyOperator=()=>({robot_enabled:true,blocking_tasks:[],modules:{A:{instance_id:'a',module_status:'ready',runtime_mode:'robot',capabilities:['speech.say','speech.listen'],active_command_ids:[]},B:{instance_id:'b',module_status:'ready',runtime_mode:'robot',capabilities:['vision.capture','registration.confirm'],active_command_ids:[]},D:{instance_id:'d',module_status:'ready',runtime_mode:'mock',capabilities:['strategy.decide'],active_command_ids:[]}}});
+test('ready robot modules including pure mock strategy permit explicit recovery',()=>{
+ const d=recoveryDiagnostics(paused,readyOperator(),{modules:{A:'ready',B:'ready',D:'ready'}});
+ assert.equal(d.blocked,false);assert.match(d.summary,/不会自动恢复/);
+});
+test('unknown executor stays a blocker even when heartbeat says ready',()=>{
+ const o=readyOperator();o.blocking_tasks=[{target:'A',command_type:'speech.listen',command_id:'task-123',executor_state:'unknown',status:'expired'}];
+ const d=recoveryDiagnostics(paused,o,{modules:{A:'ready',B:'ready',D:'ready'}});
+ assert.equal(d.blocked,true);assert.match(d.items[0].text,/task-123/);assert.match(d.items[0].action,/人工核对设备空闲/);
+});
+test('busy speech explains terminal acknowledgement rather than declaring a fault',()=>{
+ const o=readyOperator();o.blocking_tasks=[{target:'A',command_type:'speech.say',command_id:'say-1',executor_state:'busy',status:'running'}];
+ const d=recoveryDiagnostics(paused,o,{modules:{A:'ready',B:'ready',D:'ready'}});
+ assert.match(d.items[0].text,/播报：等待结束回执/);assert.match(d.items[0].action,/ready 不能代替任务终态/);
+});
+test('offline and wrong modes have role-specific recovery instructions',()=>{
+ const o=readyOperator();o.modules.B.runtime_mode='mock';
+ const d=recoveryDiagnostics(paused,o,{modules:{A:'offline',B:'ready',D:'ready'}});
+ assert.equal(d.blocked,true);assert.ok(d.items.some(i=>i.text.includes('A 模块离线')));assert.ok(d.items.some(i=>i.text.includes('B 运行模式')));
+});
+test('mock offline warning does not invent a server readiness gate',()=>{
+ const o=readyOperator();delete o.modules.B;
+ const d=recoveryDiagnostics({...paused,runtime_mode:'mock'},o,{modules:{A:'ready',B:'offline',D:'ready'}});
+ assert.equal(d.blocked,false);assert.equal(d.items[0].blocking,false);
+});
+test('disconnect and missing operator diagnostics are explicitly unknown',()=>{
+ assert.equal(recoveryDiagnostics(paused,null,null,false).blocked,true);
+ assert.match(recoveryDiagnostics(paused,null,null).items[0].action,/解锁/);
+});
+test('diagnosis disappears for resumed games and completed history',()=>{
+ assert.equal(recoveryDiagnostics({...paused,paused:false,phase:'waiting_answer'},readyOperator(),{}).visible,false);
+ assert.equal(recoveryDiagnostics({...paused,phase:'finished'},readyOperator(),{}).visible,false);
+});
+test('resume rejection belongs only to same paused game, epoch and service',()=>{
+ const f={gameId:'g',epoch:2,serverId:'s',message:'test'};
+ assert.equal(recoveryFailureVisible(f,paused,'s'),true);
+ for(const [state,server] of [[{...paused,paused:false},'s'],[{...paused,input_epoch:3},'s'],[{...paused,game_id:'other'},'s'],[paused,'new']]) assert.equal(recoveryFailureVisible(f,state,server),false);
+});
+import {diagnosticEventText} from '../web/console/model.mjs';
+test('timeline describes pause cause and exact binding differences',()=>{
+ const text=diagnosticEventText({kind:'result_rejected',module:'A',code:'STALE_INPUT',input_epoch:9,command_epoch:8,command_id:'task1',differences:[{field:'result.question_id',expected:'qid',actual:null}]});
+ assert.match(text,/回执被拒绝/);assert.match(text,/原任务代次 8/);assert.match(text,/回执=null/);
+ assert.match(diagnosticEventText({kind:'paused',reason:'MODULE_OFFLINE',modules:['A','D']}),/模块心跳离线/);
+});
+import {nextStep,preflight} from '../web/console/model.mjs';
+test('next actor follows phase, speech and motion without exposing private card',()=>{
+ const s={game_id:'g',phase:'waiting_answer',paused:false};
+ assert.match(nextStep(s,{}).title,/直接回答/);
+ assert.equal(nextStep(s,{blocking_tasks:[{game_id:'g',command_type:'speech.say'}]}).owner,'A / 机器人');
+ assert.equal(nextStep(s,{blocking_tasks:[{game_id:'g',command_type:'motion.execute'}]}).owner,'D / 机器人');
+ assert.match(nextStep({...s,phase:'reveal_capture'},{}).title,/最初藏/);
+ assert.match(nextStep({...s,phase:'registration_confirm',secret:9},{}).title,/私密界面/);
+});
+test('requested resume disables repeated resume and enables keep paused',()=>{
+ const s={game_id:'g',phase:'paused',paused:true,resume_requested:true};
+ assert.equal(allowedControls(s,true).resume,false);assert.equal(allowedControls(s,true).pause,true);
+ assert.match(nextStep(s,{}).title,/正在收尾/);
+});
+test('preflight requires real motion capability and mode, not just ready heartbeats',()=>{
+ const o=readyOperator();o.motion_enabled=true;
+ const data={state:null,operator:o,health:{modules:{A:'ready',B:'ready',D:'ready'}},connected:true,runtimeMode:'robot'};
+ assert.equal(preflight(data).ready,false);
+ o.modules.D.capabilities.push('motion.execute');o.modules.D.runtime_mode='robot';
+ assert.equal(preflight(data).ready,true);
+ o.blocking_tasks=[{executor_state:'unknown'}];assert.equal(preflight(data).ready,false);
+});
+test('preflight locked or disconnected never certifies readiness',()=>{
+ assert.equal(preflight({state:null,operator:null,health:null,connected:false,runtimeMode:'robot'}).ready,false);
+ assert.match(nextStep(null,null,false).title,/连接中断/);
+});

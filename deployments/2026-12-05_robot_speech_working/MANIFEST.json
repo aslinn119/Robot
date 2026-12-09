@@ -1,0 +1,106 @@
+{
+  "snapshot": "2026-12-05_robot_speech_working",
+  "source_directory": "/home/lemon/robot_speech_deploy_20261203",
+  "validation": "Exact deployed source capture; user observed improved speech during integration; not a full hardware acceptance certification.",
+  "python_syntax": "3.8 compatible syntax parsed",
+  "excluded": [
+    "runtime logs",
+    "tokens",
+    "photos",
+    "virtual environments",
+    "__pycache__",
+    "before_* backup files"
+  ],
+  "files": [
+    {
+      "path": "src/robot_speech/__init__.py",
+      "sha256": "4d26010c47fc460cdec9df2ef5590ff93e71212b81677f45625f0e35c45f2ce1",
+      "bytes": 3270
+    },
+    {
+      "path": "src/robot_speech/command_agent.py",
+      "sha256": "fd601b7c0f593b084f040bb94ba7a11c273902c4d6055d9139eeb5d2cc1cce31",
+      "bytes": 23173
+    },
+    {
+      "path": "src/robot_speech/eventlog.py",
+      "sha256": "9ad60fb738dd93fb352ae4ad6cbb5bfd1c0a59702505d613d164dbb128b1891a",
+      "bytes": 4446
+    },
+    {
+      "path": "src/robot_speech/http_client.py",
+      "sha256": "ae67184bb119b32afe14783203a6c9600d5b7eaff39c46b39c607d7e9986c4b2",
+      "bytes": 9221
+    },
+    {
+      "path": "src/robot_speech/iat_parser.py",
+      "sha256": "1c1d1403aa2292d42fbe21ee737550f79e8ce84c278bff3004b39d52e9f00659",
+      "bytes": 13520
+    },
+    {
+      "path": "src/robot_speech/intents.py",
+      "sha256": "7ab187de9a79eedb3781ebd4666a1e551a4d30cdb043feed383ef314d4f34cf6",
+      "bytes": 5409
+    },
+    {
+      "path": "src/robot_speech/ports.py",
+      "sha256": "2b70dc2678b1f368278f6dcf272f0aff25546425a22de8552b852e8dbdf856d9",
+      "bytes": 6045
+    },
+    {
+      "path": "src/robot_speech/probe.py",
+      "sha256": "50b5ec5b20cbcb234c79130305de9e6f65d0415971d2ad51da1f68a6704dc889",
+      "bytes": 6138
+    },
+    {
+      "path": "src/robot_speech/simulated_devices.py",
+      "sha256": "41ff9ddce0dbacfc27df3ff9814ff55a0926ae859437342a58d312a889bed42c",
+      "bytes": 5386
+    },
+    {
+      "path": "src/robot_speech/speech_commands.py",
+      "sha256": "3761edf282d5fcced04b70efda400bd6433af60c0258045707b4518f6ffb99f2",
+      "bytes": 12158
+    },
+    {
+      "path": "src/robot_speech/speech_parser.py",
+      "sha256": "1acde3edf58c0b0000291d2ef901cda15fe160fddcd2935c9333cf6ab3daeda6",
+      "bytes": 15091
+    },
+    {
+      "path": "src/robot_speech/team_protocol.py",
+      "sha256": "e83a836a149773c7fcbae8cf9e92779478ebd804fb35c482fd7a2d5954928960",
+      "bytes": 11623
+    },
+    {
+      "path": "scripts/device_probe.py",
+      "sha256": "bc5b83c4dd2b2a5db8652c408adffcd8ab13efca0b3300b17efcfa7b038580f4",
+      "bytes": 10851
+    },
+    {
+      "path": "scripts/mock_b_client.py",
+      "sha256": "2902c08d6bb2fb8adf3fadd95c136b378fe0309f715ee42d6754819ca4ad5d3a",
+      "bytes": 6290
+    },
+    {
+      "path": "scripts/offline_full_game_acceptance.py",
+      "sha256": "92e9f66a91adf763017806163c3cb07e0d589752c2f20467af0201ba9c22141f",
+      "bytes": 15708
+    },
+    {
+      "path": "scripts/speech_agent.py",
+      "sha256": "bfa4bfd82a05aca100c59ba1f929fadf394c52fd29c6b5ad2e71272f4210950d",
+      "bytes": 6717
+    },
+    {
+      "path": "scripts/speech_cli.py",
+      "sha256": "a70c95529846f0e855b00b2fe00a1f4686b758135a57e01366058fc59b19743a",
+      "bytes": 3476
+    },
+    {
+      "path": "scripts/speech_node.py",
+      "sha256": "3fabe0cc357bcd588bfc4aef2ccada891bcc2a37bb22089ea0eb03ad4ea5430e",
+      "bytes": 15445
+    }
+  ]
+}
