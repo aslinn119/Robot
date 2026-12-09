@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import sys
+import time
 from pathlib import Path
 
 
@@ -24,6 +25,62 @@ DEMO_SHA256 = '2904b20f36859847d0b2a0a65a68fbf1aebab4ace4f87f0ed13514aaeda02d5b'
 WIN_FAST_TIMES_MS = (1000, 1300, 420, 420, 420, 1000)
 STRETCH_SHA256 = 'ca5cf2f0cb01d37f8d1486154a97ba215b6f2ca62c25dfc1f0b4b9c63475575a'
 ARM_GESTURES = {'greet': ('anthropomorphic_speech', 2500), 'win_open': ('伸展手臂.py', 2500)}
+
+# 双手举高欢呼：厂商没有现成的"双手同时举高"帧（举手.py 是单手，伸展手臂.py 是向两侧张开），
+# 因此按教材 6.1.2 的肩侧上举范围（左臂 [0,128]、右臂 [-128,0]，绕 x，负值向上）给对称目标，
+# 只作用于手臂 13～18，腿和头部沿用当前游戏基姿态。
+# ID13/16 是左右肩侧举轴这一判断来自两条线索：举手.py 的关键关节是 ID13 且关键角为 -150°，
+# 与教材"右肩负方向为向上"一致；左臂对称取 ID16。**上机第一步必须先做小角度核对（--raise-deg 20）。**
+CHEER_ARM_IDS = (13, 14, 15, 16, 17, 18)
+# 2026-12-09 实机标定：右臂负向、左臂正向为“向前上抬”；
+# 右肩上限约 -145（再往下会顶到限位/编码器交界），左臂到 +131 时与右臂 -145 视觉齐平。
+# 起止都用 BodyHub 的 standPos（0,-75,-10 / 0,75,10），保证不依赖上一次动作的残留姿态。
+CHEER_STAND = [0.0] * 12 + [0.0, -75.0, -10.0, 0.0, 75.0, 10.0] + [0.0, 0.0, 0.0, 0.0]
+CHEER_UP = list(CHEER_STAND)
+CHEER_UP[12:18] = [-145.0, -78.0, -10.0, 131.0, 72.0, 10.0]
+
+
+def cheer_frames(up_ms=2200, hold_ms=800, down_ms=1500):
+    """standPos → 双手向前上举 → standPos 的三帧序列（交给厂商轨迹引擎插值）。"""
+    return [(list(CHEER_STAND), up_ms, 0),
+            (list(CHEER_UP), up_ms, hold_ms),
+            (list(CHEER_STAND), down_ms, 0)]
+CHEER_ELBOW_IDS = (15, 18)
+CHEER_MAX_DEG = 120.
+
+
+def cheer_plan(raise_deg=100., elbow_deg=0., hold_ms=900, pump=0,
+               shoulder_ids=(13, 16), flipped=False):
+    """双手举高的手臂计划。返回结构同 arm_plan 的 arm_offsets（相对当前手臂角）。"""
+    if not 0 < raise_deg <= CHEER_MAX_DEG:
+        raise ValueError('举臂幅度必须在 0～120 度之间')
+    if not 0 <= elbow_deg <= 40:
+        raise ValueError('肘部弯曲幅度必须在 0～40 度之间')
+    if not 0 <= hold_ms <= 3000:
+        raise ValueError('保持时间必须在 0～3000 毫秒之间')
+    if pump not in (0, 1):
+        raise ValueError('pump 只能是 0 或 1')
+    right, left = (int(x) for x in shoulder_ids)
+    if (right, left) not in ((13, 16), (14, 17)):
+        raise ValueError('肩部关节对只支持 13/16 或 14/17（13～18 为双臂）')
+    sign = 1. if flipped else -1.
+    up = [0.] * 6
+    up[right - 13] = sign * float(raise_deg)
+    up[left - 13] = -sign * float(raise_deg)
+    up[CHEER_ELBOW_IDS[0] - 13] = -float(elbow_deg)
+    up[CHEER_ELBOW_IDS[1] - 13] = float(elbow_deg)
+    stages = [(list(up), 700, 0)]
+    if pump:
+        # 举高后小幅回落再举回，模拟欢呼时的手部抖动；回落点仍在同一抬臂方向上。
+        stages.append(([a * 0.8 for a in up], 250, 0))
+    stages.append((list(up), 250, hold_ms))
+    stages.append(([0.] * 6, 700, 0))
+    return dict(action='win_cheer', preset='explicit_shoulder_lift', source='built-in',
+                source_checked=True, arm_joint_ids=list(CHEER_ARM_IDS), raise_deg=raise_deg,
+                elbow_deg=elbow_deg, hold_ms=hold_ms, pump=pump,
+                shoulder_ids=[right, left], flipped=bool(flipped),
+                timeline_end_ms=sum(move + hold for _, move, hold in stages),
+                arm_offsets=stages)
 
 
 def demo_class(source):
@@ -187,17 +244,117 @@ def plan(action, source_dir, cycles=2, beat_ms=500):
             'joint_ids': list(range(1, 23)), 'frames': frames}
 
 
+def managed_expression(action, frames, source_dir):
+    """用现有控制会话执行，读取订阅、队列和指令角反馈。"""
+    import rospy
+    from bodyhub.srv import SrvString, SrvTLSstring, SrvServoAllRead
+    from head_action import bounded
+
+    rospy.init_node('d_game_gesture', anonymous=True, disable_signals=True)
+    sys.path.insert(0, str(source_dir))
+    from lejulib import client_action
+
+    prefix = '/MediumSize/BodyHub/'
+    for endpoint in ('GetStatus', 'GetMasterID', 'GetJointAngle'):
+        rospy.wait_for_service(prefix + endpoint, timeout=2)
+    status = rospy.ServiceProxy(prefix + 'GetStatus', SrvString)
+    owner = rospy.ServiceProxy(prefix + 'GetMasterID', SrvTLSstring)
+    angles = rospy.ServiceProxy(prefix + 'GetJointAngle', SrvServoAllRead)
+    publisher = client_action.SERVO.MotoJointPub
+    deadline = time.monotonic() + 2
+    while publisher.get_num_connections() == 0:
+        if time.monotonic() >= deadline or rospy.is_shutdown():
+            raise TimeoutError('全身动作话题未连接到订阅者')
+        time.sleep(.05)
+
+    def read_status():
+        if bounded(owner, 'get').data != 2:
+            raise RuntimeError('全身动作要求现场持有控制 ID 2')
+        return bounded(status, 'get')
+
+    def read_cache():
+        values = list(bounded(angles, list(range(1, 23)), 22).getData)
+        if len(values) != 22 or not all(map(math.isfinite, values)):
+            raise RuntimeError('全身指令角缓存无效')
+        return values
+
+    start = read_cache()
+    time.sleep(.3)
+    current = read_status()
+    if (current.data not in ('ready', 'pause') or current.poseQueueSize or current.jointQueueSize
+            or any(abs(a - b) > .2 for a, b in zip(read_cache(), start))
+            or publisher.get_num_connections() == 0):
+        raise RuntimeError('全身动作启动前控制器未稳定空闲')
+    print(json.dumps(dict(status='started', action=action, executor_start_ms=time.time_ns() // 1_000_000)),
+          flush=True)
+    started = time.monotonic()
+    expected_seconds = sum(move + hold for _, move, hold in frames) / 1000
+    client_action.action(list(frames))
+    return confirm_managed_completion(action, frames[-1][0], started, expected_seconds,
+                                      read_status, read_cache, rospy.is_shutdown)
+
+
+def confirm_managed_completion(action, target, started, expected_seconds, read_status,
+                               read_cache, is_shutdown):
+    # 历次实测出现过 SDK 立即返回且没下发任何轨迹，终点也可能恰好等于起点。
+    if time.monotonic() - started < expected_seconds - .5:
+        raise RuntimeError('SDK 过早返回，未取得完整运动反馈')
+    stable = 0
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and not is_shutdown():
+        status = read_status()
+        cache = read_cache()
+        idle = status.data == 'pause' and not status.poseQueueSize and not status.jointQueueSize
+        matched = all(abs(a - b) < .5 for a, b in zip(cache, target))
+        stable = stable + 1 if idle and matched else 0
+        if stable >= 3:
+            return dict(status='controller_completed', action=action, bodyhub_state=status.data,
+                        final_cache=cache, seconds=round(time.monotonic() - started, 3),
+                        physical_verified=False)
+        time.sleep(.1)
+    raise TimeoutError('未确认全身队列空闲与目标指令角缓存')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('nod', 'shake', *EXPRESSIONS, *ARM_GESTURES))
+    parser.add_argument('action', choices=('nod', 'shake', 'win_cheer', *EXPRESSIONS, *ARM_GESTURES))
     parser.add_argument('--source-dir', type=Path, default=Path(
         '/home/lemon/robot_ros_application/catkin_ws/src/ros_actions_node/scripts'))
     parser.add_argument('--cycles', type=int, default=2)
     parser.add_argument('--beat-ms', type=int, default=500)
+    parser.add_argument('--raise-deg', type=float, default=100.,
+                        help='双手举高幅度（度）；先用 20 核对肩部轴映射')
+    parser.add_argument('--elbow-deg', type=float, default=0., help='抬臂时肘部弯曲（0～40 度）')
+    parser.add_argument('--hold-ms', type=int, default=900, help='举到位后的停留时间')
+    parser.add_argument('--pump', type=int, choices=(0, 1), default=0, help='举高后是否小幅回落再举回')
+    parser.add_argument('--shoulder-ids', type=int, nargs=2, default=(13, 16),
+                        metavar=('R', 'L'), help='肩侧举关节对，候选 13 16 或 14 17')
+    parser.add_argument('--flip-signs', action='store_true', help='举臂方向与预期相反时反转正负')
     parser.add_argument('--run', action='store_true', help='现场确认后执行原版全身姿态变体')
+    parser.add_argument('--take-control', action='store_true',
+                        help='手臂动作时若处于 preReady/ID 0，由本进程接管 ID 2（需现场确认已站稳）')
+    parser.add_argument('--managed', action='store_true', help='复用现场已准备的控制会话并返回完成证据')
     args = parser.parse_args()
-    is_arm = args.action in ARM_GESTURES
-    if is_arm:
+    if args.managed:
+        if args.action not in ('think', 'win_fast', 'lose'):
+            parser.error('受管动作支持 think、win_fast 和 lose')
+        try:
+            prepared = expression_plan(args.action, args.source_dir, args.run)
+            if args.run:
+                prepared = managed_expression(args.action, prepared['frames'], args.source_dir)
+            else:
+                prepared['status'] = 'plan_only_not_executed'
+            print(json.dumps(prepared, ensure_ascii=False), flush=True)
+        except Exception as exc:
+            print(json.dumps(dict(status='failed', action=args.action, message=str(exc)),
+                             ensure_ascii=False), flush=True)
+            raise SystemExit(1)
+        return
+    is_arm = args.action in ARM_GESTURES or args.action == 'win_cheer'
+    if args.action == 'win_cheer':
+        result = cheer_plan(args.raise_deg, args.elbow_deg, args.hold_ms, args.pump,
+                            tuple(args.shoulder_ids), args.flip_signs)
+    elif is_arm:
         result = arm_plan(args.action, args.source_dir, args.run)
     elif args.action in EXPRESSIONS:
         result = expression_plan(args.action, args.source_dir, args.run)
@@ -227,12 +384,25 @@ def main():
         if current.poseQueueSize or current.jointQueueSize:
             raise RuntimeError('存在其他排队动作')
         if is_arm:
+            if args.take_control and owner_id == 0 and current.data == 'preReady':
+                # 现场确认机器人已站稳/有支撑后才可加 --take-control：
+                # BodyHub 的控制权只在进程存活期间有效，退出即回 preReady，
+                # 因此“先另起进程切 ID 2、再跑动作”是不可行的。
+                if SetBodyhubTo_setStatus(2) is not True:
+                    raise RuntimeError('未取得 ready 状态')
+                acquired = True
+                current = bounded(status, 'get')
+                owner_id = bounded(owner, 'get').data
             if owner_id != 2 or current.data not in ('ready', 'pause'):
                 raise RuntimeError('请先站稳并在现场准备控制 ID 2 的会话')
-            rospy.wait_for_service(prefix + 'GetJointAngle', timeout=2)
-            angles = rospy.ServiceProxy(prefix + 'GetJointAngle', SrvServoAllRead)
-            base = bounded(angles, list(range(1, 23)), 22).getData
-            result['frames'] = arm_frames(result['arm_offsets'], base)
+            if args.action == 'win_cheer':
+                # 标定后的绝对姿态，不依赖当前角度：standPos -> 举起 -> standPos
+                result['frames'] = cheer_frames()
+            else:
+                rospy.wait_for_service(prefix + 'GetJointAngle', timeout=2)
+                angles = rospy.ServiceProxy(prefix + 'GetJointAngle', SrvServoAllRead)
+                base = bounded(angles, list(range(1, 23)), 22).getData
+                result['frames'] = arm_frames(result['arm_offsets'], base)
         else:
             if SetBodyhubTo_setStatus(2) is not True:
                 raise RuntimeError('未取得 ready 状态')

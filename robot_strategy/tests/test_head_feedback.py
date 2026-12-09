@@ -34,7 +34,7 @@ class HeadFeedbackTests(unittest.TestCase):
                    'bodyhub.msg': SimpleNamespace(JointControlPoint=SimpleNamespace),
                    'bodyhub.srv': SimpleNamespace(SrvString=object, SrvTLSstring=object,
                                                   SrvServoAllRead=object)}
-        fake_time = SimpleNamespace(monotonic=lambda: clock[0],
+        fake_time = SimpleNamespace(monotonic=lambda: clock[0], time_ns=lambda: 0,
                                     sleep=lambda value: clock.__setitem__(0, clock[0]+value))
         with patch.dict('sys.modules', modules), patch.object(module, 'time', fake_time), \
                 patch.object(module, 'bounded', lambda call, *a: call(*a)):

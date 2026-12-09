@@ -1,5 +1,4 @@
 """覆盖动作指令到启动和回执的关键分支，不连接机器人。"""
-import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -15,7 +14,8 @@ class TeamMotionTest(unittest.TestCase):
                             command_id='a' * 32, game_id='b' * 32, input_epoch=2,
                             timeout_ms=10000, payload={'action': 'nod', 'reason': 'spoken_answer'})
         self.public = dict(game_id=self.command['game_id'], input_epoch=2, paused=False,
-                           phase='waiting_question', runtime_mode='robot')
+                           phase='waiting_question', runtime_mode='robot', mode='robot_hides',
+                           final_submission=None, result=None)
         self.running = dict(status='running', cancel_requested=False, remaining_ms=9000,
                             executor_state='busy')
         self.client = Mock()
@@ -56,9 +56,43 @@ class TeamMotionTest(unittest.TestCase):
                     ('reset_pose', 'recovery', 'center', 'paused', True)):
                 self.command['payload'] = dict(action=action, reason=reason)
                 self.public.update(phase=phase, paused=paused)
+                self.public['result'] = {'outcome': 'hider_win'}
                 execute.return_value = dict(status='success', result=dict(action=script, executed=True), error=None)
                 self.assertEqual(self.invoke()['result'], {'action': action, 'executed': True})
                 self.assertEqual(execute.call_args.args[0], script)
+
+    @patch('robot_strategy.team_motion.subprocess.Popen')
+    def test_card_observation_uses_calibration_only_in_allowed_stages(self, launch):
+        self.motion.card_target = (0., 10.)
+        self.command['payload'] = dict(action='look_at_cards', reason='observe')
+        self.public.update(mode='player_hides', phase='reveal_capture')
+        self.assertEqual(self.invoke()['status'], 'cancelled')
+        self.public.update(phase='waiting_strategy', final_submission=7)
+        self.assertEqual(self.invoke()['status'], 'cancelled')
+        launch.assert_not_called()
+        self.public['phase'] = 'reveal_capture'
+        launch.return_value.returncode = 0
+        launch.return_value.communicate.return_value = (
+            b'{"status":"controller_completed","action":"look_at_cards"}\n', None)
+        self.assertEqual(self.invoke()['status'], 'success')
+        self.assertEqual(launch.call_args.args[0][-5:], ['look_at_cards', '--card-target', '0.0', '10.0', '--run'])
+
+    def test_result_gestures_follow_the_robot_role_and_require_opt_in(self):
+        self.command['payload'] = dict(action='bow', reason='result')
+        self.public.update(phase='finished', result={'outcome': 'guesser_win'})
+        self.assertEqual(self.invoke()['error']['code'], 'ACTION_UNSUPPORTED')
+        self.motion.result_style = 'full-body'
+        with patch.object(self.motion, 'run_action', return_value={'status': 'success'}) as run:
+            self.assertEqual(self.invoke()['result'], {'action': 'bow', 'executed': True})
+            self.assertEqual(run.call_args.args[:3], (Path('game_gesture.py'), 'lose', ['--managed']))
+            self.public['mode'] = 'player_hides'
+            self.assertEqual(self.invoke()['status'], 'cancelled')
+            self.command['payload']['action'] = 'celebrate'
+            self.assertEqual(self.invoke()['result'], {'action': 'celebrate', 'executed': True})
+            self.assertEqual(run.call_args.args[:3], (Path('game_gesture.py'), 'win_fast', ['--managed']))
+            self.public['result']['outcome'] = 'invalid'
+            self.assertEqual(self.invoke()['status'], 'cancelled')
+            self.assertEqual(run.call_count, 2)
 
     @patch('robot_strategy.team_motion.subprocess.Popen')
     def test_only_controller_completion_returns_success(self, launch):
@@ -77,8 +111,8 @@ class TeamMotionTest(unittest.TestCase):
     @patch('robot_strategy.team_motion.subprocess.Popen')
     def test_timeout_blocks_motion_without_reporting_idle(self, launch):
         process = launch.return_value
-        process.communicate.side_effect = [subprocess.TimeoutExpired('head_action', 0.4), (b'', None)]
-        with patch('robot_strategy.team_motion.time.monotonic', side_effect=[0, 1, 2]):
+        process.communicate.return_value = (b'{"status":"started","action":"nod"}\n', None)
+        with patch('robot_strategy.team_motion.time.monotonic', return_value=2):
             with self.assertRaisesRegex(MotionUncertain, 'ACTION_TIMEOUT'):
                 self.motion.run_head('nod', self.path, deadline=1.5)
         process.kill.assert_called_once()
@@ -91,6 +125,14 @@ class TeamMotionTest(unittest.TestCase):
                          ['task.accepted', 'task.started'])
         agent.heartbeat()
         self.assertEqual(self.client.event.call_args.args[1]['module_status'], 'unknown')
+
+    @patch('robot_strategy.team_motion.subprocess.Popen')
+    def test_startup_timeout_without_joint_commands_reports_failure(self, launch):
+        launch.return_value.communicate.return_value = b'', None
+        with patch('robot_strategy.team_motion.time.monotonic', return_value=2):
+            outcome = self.motion.run_head('nod', self.path, deadline=1.5)
+        self.assertEqual(outcome['status'], 'failed')
+        self.assertEqual(outcome['error']['code'], 'ACTION_TIMEOUT')
 
     def test_duplicate_pull_runs_motion_once(self):
         self.running['status'] = 'accepted'

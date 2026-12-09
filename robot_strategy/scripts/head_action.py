@@ -75,7 +75,8 @@ def execute(args):
         raise RuntimeError('头部缓存正在变化，请先停用其他头部控制')
     check()
     print(json.dumps({'status': 'started', 'action': args.action, 'start_cache': start,
-                      'target_cache': target}, ensure_ascii=False), flush=True)
+                      'target_cache': target, 'executor_start_ms': time.time_ns() // 1_000_000},
+                     ensure_ascii=False), flush=True)
     started = time.monotonic()
     deadline = started + sum(map(len, paths)) / 50 + 12
     feedback = []

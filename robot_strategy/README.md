@@ -4,7 +4,9 @@
 
 当前 C 主线的无动作实机局可从 Windows 启动 `scripts/d_team_agent.py --strategy-only`。地址用 `--server`，令牌从 `ROBAN_TOKEN_D` 读取。加 `--check-only` 可先确认协议和队列访问权限。机器人动作联调和各模块启动命令见 [12 月 5 日联调操作单](../docs/records/2026-12-05_D_lab_runbook.md)。
 
-## 当前证据（2026-11-19）
+本地 `feat/d-motion-prep` 的动作候选支持 C 自动答语、看牌后采集和局末动作。最新实机证据及离线验收范围见 [D 功能核查](../docs/records/2026-12-04_D_progress_and_motion.md)，给 A/B/C 的入口见 [动作交接](../docs/records/2026-12-05_D_motion_handoff.md)。
+
+## 阶段一记录（2026-11-19）
 
 - 离线策略：1～10、严格大于/小于/等于、至多一次谎言；全树验证 111 个合法节点、56 个终止回答路径，最大深度 7。
 - 机器人 Python 3.8.10 已跑通首版 8 项测试和全树验证；本地后续新增测试见开发记录。
@@ -83,10 +85,10 @@ timeout 25 python3 robot_strategy/scripts/head_action.py shake --amplitude 12 --
 
 输出 `started`、`waypoint_cache_reached`、`controller_completed` 或 `failed`。中间与结束反馈均来自指令角缓存，不是编码器实测；`physical_verified` 始终为 false，现场观察单独记入记录。超时/异常停止继续发送，但不保证清除已经进入 BodyHub 的头部队列，也不等于硬件急停。
 
-## 尚未完成
+## 阶段一全身点头摇头对照入口
 
 新增原版全身游戏变体：`scripts/game_gesture.py`，快照为 `config/game_gestures_v1.json`。用户已观察原版点头并认可身体姿态，要求更快且连续两次；本变体保留原版基姿态及角度，点头 20°两次、摇头 ±24°两轮，每段暂定 500 ms，先用 1000 ms 进入基姿态。源码标称总时间分别为 3000/4000 ms，不等于实际总时长。未实测变体；不覆盖原脚本。
 
 预览：`python3 robot_strategy/scripts/game_gesture.py nod`；在已协调控制权和声源转头、现场有保护时，执行入口为 `timeout --signal=INT --kill-after=5 30 python3 robot_strategy/scripts/game_gesture.py nod --run`，摇头将 `nod` 换成 `shake`。次数 `--cycles`、节拍 `--beat-ms` 可配置，后续与 A 的语言反馈协调。执行复用厂商 `custom_action`，会写入全部 22 关节并沿用厂商收尾复位与音频清理；`sdk_returned` 不证明实机效果。超时是进程边界，不等同硬件急停。
 
-新版动作实测、点头未观察到的根因、物理角反馈、语音动作协调、跨进程动作去重、C 接口联调与 ROS 节点集成、catkin 构建均待完成。阶段一已交付原型和真实限制，不能称整机完成。
+本节保留阶段一的全身动作对照入口。当前实机点头和摇头使用头部专用脚本。硬件反馈和正式联调状态见页首的最新记录。

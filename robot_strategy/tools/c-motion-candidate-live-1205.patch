@@ -1,0 +1,258 @@
+diff --git a/robot_referee/network_service/src/network_v1/coordinator.py b/robot_referee/network_service/src/network_v1/coordinator.py
+--- a/robot_referee/network_service/src/network_v1/coordinator.py
++++ b/robot_referee/network_service/src/network_v1/coordinator.py
+@@ -105,7 +105,11 @@
+                 result, replay = super().event(role, event, instance)
+                 if task and self.state and event['event_type'] in ('task.result', 'task.started'):
+                     cmd = task['command']
+-                    if cmd['game_id'] != self.state['game_id'] or cmd['input_epoch'] != self.state['input_epoch'] or self.state['phase'] == 'finished':
++                    if cmd['game_id'] != self.state['game_id'] or cmd['input_epoch'] != self.state['input_epoch']:
++                        result['disposition'] = 'ignored_for_game'
++                    elif self.state['phase'] == 'finished':
++                        if event['event_type'] == 'task.started' and cmd['command_type'] == 'speech.say' and not task['cancel_requested']:
++                            self.speech_started(cmd)
+                         result['disposition'] = 'ignored_for_game'
+                     elif event['event_type'] == 'task.result' and not was_terminal:
+                         payload = event['payload']
+@@ -114,15 +118,23 @@
+                             result['disposition'] = 'applied'
+                         else:
+                             self.handle_failure(cmd, payload)
+-                    elif event['event_type'] == 'task.started' and cmd['command_type'] == 'speech.say' and cmd['payload']['answer_id'] and getattr(self, 'motion_enabled', True):
+-                        aid = cmd['payload']['answer_id']
+-                        if not any(t['command']['command_type'] == 'motion.execute' and t['command']['payload']['answer_id'] == aid for t in self.tasks.values()):
+-                            self.command('motion.execute', dict(action='nod' if self.last_answer['answer'] else 'shake', sync_group_id=aid, reason='spoken_answer', answer_id=aid))
++                    elif event['event_type'] == 'task.started' and cmd['command_type'] == 'speech.say' and not task['cancel_requested']:
++                        self.speech_started(cmd)
+                 return result, replay
+             except Exception:
+                 for name, value in backup.items():
+                     setattr(self, name, value)
+                 raise
++
++    def speech_started(self, cmd):
++        aid = cmd['payload']['answer_id']
++        if (self.state['phase'] == 'finished' or self.state['paused']
++                or not aid or not getattr(self, 'motion_enabled', True)):
++            return
++        if not any(t['command']['command_type'] == 'motion.execute'
++                   and t['command']['payload']['answer_id'] == aid for t in self.tasks.values()):
++            self.command('motion.execute', dict(action='nod' if self.last_answer['answer'] else 'shake',
++                                               sync_group_id=aid, reason='spoken_answer', answer_id=aid))
+ 
+     def current(self, event):
+         if not self.state or self.state['phase'] == 'finished' or event['game_id'] != self.state['game_id'] or type(event['input_epoch']) is not int or event['input_epoch'] != self.state['input_epoch']:
+diff --git a/robot_referee/network_service/src/network_v1/managed.py b/robot_referee/network_service/src/network_v1/managed.py
+--- a/robot_referee/network_service/src/network_v1/managed.py
++++ b/robot_referee/network_service/src/network_v1/managed.py
+@@ -11,12 +11,18 @@
+ 
+ 
+ class ManagedCoordinator(DurableCoordinator):
+-    def __init__(self, tokens, directory, clock=None, enable_robot=False, listen_seconds=30):
++    def __init__(self, tokens, directory, clock=None, enable_robot=False, listen_seconds=30,
++                 *, enable_motion=False, enable_result_motion=False, enable_card_motion=False):
+         if type(listen_seconds) is not int or not 5 <= listen_seconds <= 120:
+             raise ValueError('listen_seconds must be an integer from 5 to 120')
+         self.listen_window_ms = listen_seconds * 1000
+         self.allow_robot = enable_robot
+-        self.motion_enabled = False
++        self.motion_enabled = enable_motion or enable_result_motion or enable_card_motion
++        if self.motion_enabled and not enable_robot:
++            raise ValueError('动作候选需要启用实机模式')
++        self.answer_motion = enable_motion
++        self.result_motion = enable_result_motion
++        self.card_motion = enable_card_motion
+         if clock is None:
+             super().__init__(tokens, directory)
+         else:
+@@ -94,7 +100,7 @@
+                                        runtime_mode=m.get('runtime_mode'), capabilities=m.get('capabilities', []),
+                                        active_command_ids=m.get('active_command_ids', []))
+                                 for r in 'ABD' for m in [self.modules.get(r, {})]},
+-                    'robot_enabled': self.allow_robot, 'motion_enabled': False,
++                    'robot_enabled': self.allow_robot, 'motion_enabled': self.motion_enabled,
+                     'blocking_tasks': [dict(command_id=cid, game_id=t['command']['game_id'], target=t['command']['target'], command_type=t['command']['command_type'], status=t['status'], executor_state=t['executor_state'])
+                                        for cid,t in self.tasks.items() if t['status'] in ('accepted','running') or t['executor_state']=='unknown']}
+ 
+@@ -107,15 +113,82 @@
+         if command['command_type'] == 'speech.listen':
+             command = copy.deepcopy(command)
+             command['timeout_ms'] = command['payload']['max_listen_ms'] + 5000
++        elif (self.result_gesture() and command['command_type'] == 'speech.say'
++              and command['payload']['purpose'] == 'result'):
++            command = copy.deepcopy(command)
++            command['payload']['sync_group_id'] = command['command_id']
+         return super().enqueue(command)
++
++    def is_robot_game(self):
++        return bool(self.state and self.state['runtime_mode'] == 'robot')
++
++    def result_gesture(self):
++        if not self.result_motion or not self.is_robot_game():
++            return None
++        outcome = (self.state['result'] or {}).get('outcome')
++        if outcome not in ('guesser_win', 'hider_win'):
++            return None
++        robot_won = outcome == ('guesser_win' if self.state['mode'] == 'player_hides' else 'hider_win')
++        return 'celebrate' if robot_won else 'bow'
++
++    def say(self, text, purpose, after=None, answer_id=None):
++        if purpose == 'result' and self.result_gesture():
++            if self.result_gesture() == 'bow':
++                text = '这局你赢了。'
++            elif self.state['mode'] == 'player_hides':
++                text = '太好了，我猜对啦！'
++            else:
++                text = '这局我赢了。'
++        return super().say(text, purpose, after, answer_id)
++
++    def speech_started(self, cmd):
++        if not self.is_robot_game():
++            return
++        payload = cmd['payload']
++        if payload['purpose'] == 'result':
++            gesture = self.result_gesture()
++            group = payload['sync_group_id']
++            if gesture and group and not any(
++                    t['command']['command_type'] == 'motion.execute'
++                    and t['command']['payload']['sync_group_id'] == group for t in self.tasks.values()):
++                self.command('motion.execute', dict(action=gesture, sync_group_id=group,
++                                                   reason='result', answer_id=None))
++        elif self.answer_motion:
++            super().speech_started(cmd)
++
++    def queue_capture(self, purpose):
++        if self.card_motion and self.is_robot_game():
++            self.command('motion.execute', dict(action='look_at_cards', sync_group_id=None,
++                                               reason='observe', answer_id=None))
++        else:
++            super().queue_capture(purpose)
++
++    def confirm_capture(self, purpose):
++        if self.card_motion and self.is_robot_game():
++            self.command('motion.execute', dict(action='reset_pose', sync_group_id=None,
++                                               reason='recovery', answer_id=None))
++        else:
++            super().confirm_capture(purpose)
+ 
+     def apply_result(self, command, result):
+         super().apply_result(command, result)
+         if command['command_type'] == 'speech.listen':
+             self.listen_failures = 0
++        if self.card_motion and self.is_robot_game() and command['command_type'] == 'motion.execute':
++            phase = self.state['phase']
++            if phase not in ('registration_capture', 'reveal_capture'):
++                return
++            purpose = 'registration' if phase == 'registration_capture' else 'reveal'
++            action = command['payload']['action']
++            if action == 'look_at_cards':
++                super().queue_capture(purpose)
++            elif action == 'reset_pose' and self.candidate:
++                super().confirm_capture(purpose)
+ 
+     def handle_failure(self, command, payload):
+         if self.state['paused']:
++            return
++        if command['command_type'] == 'motion.execute' and command['payload']['reason'] == 'spoken_answer':
+             return
+         if command['command_type'] == 'speech.listen' and payload['status'] == 'failed' and (payload.get('error') or {}).get('code') == 'NO_SPEECH' and self.listen_failures < 2:
+             self.listen_failures += 1
+@@ -131,6 +204,8 @@
+         if not self.allow_robot:
+             raise ProtocolError(503, 'ROBOT_MODE_DISABLED')
+         needed = {'A': {'speech.say', 'speech.listen'}, 'B': {'vision.capture', 'registration.confirm'}, 'D': {'strategy.decide'}}
++        if self.motion_enabled:
++            needed['D'].add('motion.execute')
+         for role, capabilities in needed.items():
+             module = self.modules.get(role)
+             if not module or self.clock() - module['seen'] > 6:
+@@ -154,6 +229,11 @@
+                 raise ProtocolError(400, 'BAD_REQUEST')
+             if key not in self.creates and body['runtime_mode'] == 'robot':
+                 self.robot_requirements()
++            if key not in self.creates and self.result_gesture() and any(
++                    t['status'] == 'queued' and t['command']['game_id'] == self.state['game_id']
++                    and t['command']['payload'].get('purpose', t['command']['payload'].get('reason')) == 'result'
++                    for t in self.tasks.values()):
++                raise ProtocolError(409, 'EXECUTOR_NOT_IDLE')
+             def operation():
+                 response, replay = super(ManagedCoordinator, self).create_game(role, body, key)
+                 if not replay:
+diff --git a/robot_referee/network_service/src/network_v1/player.py b/robot_referee/network_service/src/network_v1/player.py
+--- a/robot_referee/network_service/src/network_v1/player.py
++++ b/robot_referee/network_service/src/network_v1/player.py
+@@ -63,6 +63,9 @@
+         self.capture_attempt += 1
+         self.candidate = None
+         self.state.update(phase='registration_capture' if purpose == 'registration' else 'reveal_capture', pending=None)
++        self.queue_capture(purpose)
++
++    def queue_capture(self, purpose):
+         self.command('vision.capture', dict(purpose=purpose, camera_topic='/camera/color/image_raw', dictionary='DICT_4X4_50', min_consistent_frames=3, min_marker_side_px=25, attempt=self.capture_attempt))
+ 
+     def private_confirm(self):
+@@ -147,13 +150,17 @@
+         if not evidence or evidence['command_id'] != cmd['command_id'] or evidence['game_id'] != cmd['game_id']:
+             raise ProtocolError(409, 'EVIDENCE_REQUIRED')
+         self.candidate = dict(id=uid(), version=self.capture_attempt, value=r['value'], evidence_id=r['evidence_id'])
+-        if r['purpose'] == 'registration':
++        self.confirm_capture(r['purpose'])
++
++    def confirm_capture(self, purpose):
++        if purpose == 'registration':
+             self.state['phase'] = 'registration_confirm'
+             self.private_confirm()
+         else:
+-            self.pending('reveal', number=r['value'])
++            value = self.candidate['value']
++            self.pending('reveal', number=value)
+             self.state['phase'] = 'reveal_confirm'
+-            self.say('揭牌数字是%s，请确认或取消重新采集。' % r['value'], 'confirmation', 'listen')
++            self.say('揭牌数字是%s，请确认或取消重新采集。' % value, 'confirmation', 'listen')
+ 
+     def pending(self, kind, number=None, answer=None):
+         self.state['pending'] = dict(pending_id=uid(), pending_version=1, kind=kind, comparison=None, number=number, answer=answer)
+diff --git a/robot_referee/network_service/tools/run_referee_server.py b/robot_referee/network_service/tools/run_referee_server.py
+--- a/robot_referee/network_service/tools/run_referee_server.py
++++ b/robot_referee/network_service/tools/run_referee_server.py
+@@ -14,16 +14,26 @@
+     parser = argparse.ArgumentParser(description='Roban protocol 1.0 mock coordinator')
+     parser.add_argument('--port', type=int, default=8780)
+     parser.add_argument('--host', default='127.0.0.1')
+-    parser.add_argument('--enable-robot', action='store_true', help='Allow robot sessions after readiness checks; motion remains disabled')
++    parser.add_argument('--enable-robot', action='store_true', help='查验模块状态后允许实机对局')
++    parser.add_argument('--enable-motion', action='store_true', help='在实机局启用答语动作')
++    parser.add_argument('--enable-result-motion', action='store_true', help='在实机局启用正常胜败动作')
++    parser.add_argument('--enable-card-motion', action='store_true', help='标定牌区后启用先看牌、再采集、后回正')
++    parser.add_argument('--journal-dir', type=Path, default=Path(__file__).resolve().parents[1] / 'runtime' / 'network_private',
++                        help='指定裁判日志目录，同一个目录只由一个 C 进程使用')
+     parser.add_argument('--listen-seconds', type=int, default=30, help='Listening window, 5..120 seconds; completion has an extra 5 seconds')
+     args = parser.parse_args()
+     if not 5 <= args.listen_seconds <= 120:
+         parser.error('--listen-seconds must be from 5 to 120')
++    if (args.enable_motion or args.enable_result_motion or args.enable_card_motion) and not args.enable_robot:
++        parser.error('动作选项需要 --enable-robot')
+     tokens = {r: os.environ.get('ROBAN_TOKEN_' + r, '') for r in 'ABCD'}
+     if not all(tokens.values()) or len(set(tokens.values())) != 4:
+         parser.error('Set four distinct ROBAN_TOKEN_A/B/C/D environment variables first.')
+     try:
+-        coordinator = ManagedCoordinator(tokens, Path(__file__).resolve().parents[1] / 'runtime' / 'network_private', enable_robot=args.enable_robot, listen_seconds=args.listen_seconds)
++        coordinator = ManagedCoordinator(tokens, args.journal_dir,
++                                         enable_robot=args.enable_robot, listen_seconds=args.listen_seconds,
++                                         enable_motion=args.enable_motion, enable_result_motion=args.enable_result_motion,
++                                         enable_card_motion=args.enable_card_motion)
+     except (ValueError, OSError, KeyError, TypeError):
+         parser.error('Cannot load network journal. Check runtime/network_private/network_private.json; original data is preserved.')
+     server = create_server(coordinator, args.port, args.host)
+@@ -36,7 +46,9 @@
+                 print('Deadline journal unavailable:', error.code)
+     worker = Thread(target=deadlines, daemon=True)
+     worker.start()
+-    print('Referee: http://%s:%s (robot_enabled=%s; motion disabled)' % (args.host,server.server_port,args.enable_robot))
++    print('Referee: http://%s:%s (robot=%s, answer_motion=%s, result_motion=%s, card_motion=%s)' % (
++        args.host, server.server_port, args.enable_robot, args.enable_motion, args.enable_result_motion,
++        args.enable_card_motion))
+     print('New C session: A/B/D must reconnect with fresh instance IDs; previous IDs are retired.')
+     try:
+         server.serve_forever()

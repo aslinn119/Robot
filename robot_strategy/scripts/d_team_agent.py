@@ -22,9 +22,12 @@ def main():
     parser.add_argument('--check-only', action='store_true',
                         help='只读检查 C 版本和 D 通道权限，随后退出')
     parser.add_argument('--answer-style', choices=('standard', 'lively'), default='standard')
+    parser.add_argument('--result-style', choices=('head', 'full-body'), default='head',
+                        help='full-body 使用已实测的加快偷笑和示教鞠躬，需现场确认')
     parser.add_argument('--card-target', nargs=2, type=float, metavar=('YAW', 'PITCH'))
     args = parser.parse_args()
-    if args.strategy_only and (args.mode != 'mock' or args.card_target is not None or args.answer_style != 'standard'):
+    if args.strategy_only and (args.mode != 'mock' or args.card_target is not None
+                               or args.answer_style != 'standard' or args.result_style != 'head'):
         parser.error('--strategy-only 使用默认 mock 设备模式，无需动作参数')
     token = os.environ.get('ROBAN_TOKEN_D')
     if not token:
@@ -41,7 +44,8 @@ def main():
     motion = None
     if not args.strategy_only:
         motion = MotionHandler(client, args.mode, SCRIPTS / 'head_action.py',
-                               lively=args.answer_style == 'lively', card_target=args.card_target)
+                               lively=args.answer_style == 'lively', card_target=args.card_target,
+                               result_style=args.result_style)
     agent = DAgent(client, args.mode, motion)
     try:
         if args.check_only:
