@@ -193,11 +193,15 @@ def verify(team, motion_candidate=False, referee_dir=None):
                                     assert exc.code == 'EXECUTOR_NOT_IDLE', exc.code
                                 else:
                                     raise AssertionError('New game displaced queued result motion')
-                            if action in ('nod', 'shake', 'celebrate', 'bow'):
+                            if action in ('nod', 'shake', 'celebrate', 'bow', 'think'):
                                 group = cmd['payload']['sync_group_id']
                                 sync = [t for t in referee.tasks.values() if t['command']['command_type'] == 'speech.say'
                                         and t['command']['payload']['sync_group_id'] == group]
-                                assert len(sync) == 1 and '_started_at' in sync[0], sync
+                                if action == 'think':
+                                    assert len(sync) == 1 and '_started_at' not in sync[0], sync
+                                    assert a_client.pull_command(module='A', lane='main', wait_ms=0) is None
+                                else:
+                                    assert len(sync) == 1 and '_started_at' in sync[0], sync
                                 if action in ('nod', 'shake'):
                                     assert action == ('nod' if sync[0]['command']['payload']['text'] == '是。' else 'shake')
                             if action == 'reset_pose':
@@ -209,7 +213,10 @@ def verify(team, motion_candidate=False, referee_dir=None):
                             outcome = failure('ACTION_FAILED', '测试：动作启动前失败') if known_failure else result({})
                             with patch.object(motion, 'run_action', return_value=outcome) as device:
                                 assert d.run_task('motion', cmd)
-                                device.assert_called_once()
+                                if action == 'think':
+                                    assert [call.args[1] for call in device.call_args_list] == ['think', 'center']
+                                else:
+                                    device.assert_called_once()
                                 if action in ('bow', 'celebrate'):
                                     assert device.call_args.args[1] == ('lose' if action == 'bow' else 'win_fast')
                             terminal = client.request('/commands/' + cmd['command_id'])

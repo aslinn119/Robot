@@ -11,7 +11,7 @@ from .team_agent import MotionUncertain, RefereeError, failure, log, result
 ACTION_SPECS = {'nod': ('nod', 'spoken_answer'), 'shake': ('shake', 'spoken_answer'),
                 'look_at_cards': ('look_at_cards', 'observe'),
                 'reset_pose': ('center', 'recovery'), 'celebrate': ('celebrate', 'result'),
-                'bow': ('lose', 'result')}
+                'bow': ('lose', 'result'), 'think': ('think', 'thinking')}
 
 
 class MotionHandler:
@@ -34,6 +34,8 @@ class MotionHandler:
             return failure('ACTION_UNSUPPORTED', '实机看牌需要现场标定牌区角度')
         if action == 'bow' and self.mode == 'robot' and self.result_style != 'full-body':
             return failure('ACTION_UNSUPPORTED', '未启用全身局末动作')
+        if action == 'think' and self.mode == 'robot' and self.result_style != 'full-body':
+            return failure('ACTION_UNSUPPORTED', '未启用全身思考动作')
         public = self.client.request('/state/public')['state']
         state = self.client.request(path)
         if (public is None or public['game_id'] != command['game_id']
@@ -41,6 +43,7 @@ class MotionHandler:
                 or (public['paused'] and action != 'reset_pose')
                 or (public['phase'] == 'finished' and reason not in ('result', 'recovery'))
                 or (reason == 'result' and not matches_result(public, action))
+                or (action == 'think' and (public['mode'], public['phase']) != ('player_hides', 'waiting_answer'))
                 or (action == 'look_at_cards' and not permits_card_view(public))
                 or state['cancel_requested'] or state['status'] != 'running'):
             return failure('CANCELLED', '本局或本轮动作已失效', 'cancelled')
@@ -59,7 +62,16 @@ class MotionHandler:
             round(1000 * (time.monotonic() - started_at)),
         ))
         deadline = time.monotonic() + remaining
-        if reason == 'result' and self.result_style == 'full-body':
+        if action == 'think':
+            outcome = self.run_action(self.script.with_name('game_gesture.py'), name,
+                                      ['--managed'], path, deadline)
+            if outcome['status'] == 'success':
+                if time.monotonic() >= deadline:
+                    raise MotionUncertain('ACTION_TIMEOUT: think pose not restored')
+                outcome = self.run_head('center', path, deadline)
+                if outcome['status'] != 'success':
+                    raise MotionUncertain('ACTION_FAILED: think pose not restored')
+        elif reason == 'result' and self.result_style == 'full-body':
             gesture = 'win_fast' if action == 'celebrate' else name
             outcome = self.run_action(self.script.with_name('game_gesture.py'), gesture,
                                       ['--managed'], path, deadline)
