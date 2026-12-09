@@ -33,6 +33,7 @@
 | 头部动作 | `head_motion.py` + `head_action.py` | smoothstep 50Hz 发布 `HeadPosition` | 实机（点头/摇头/抬头/回正） |
 | 全身动作 | `scripts/game_gesture.py` | 复用厂商 `client_action.action()`（三次贝塞尔） | 偷笑/鞠躬实机；win_cheer 标定 |
 | 思考+右手 | `scripts/think_hand.py` | 只动右臂 13/14/15 走贝塞尔 + 内联头 glance | 离线，**待实机** |
+| 视觉注视 | `src/robot_strategy/gaze_controller.py` | 像素误差比例控制+内参角度估计+死区+EMA 平滑+状态机+九点搜索 | 离线核心+16 单测，**待实机** |
 
 ## 3. 实验与验证
 
@@ -40,7 +41,7 @@
 - **实机单项**：点头 10°（2.27 s）、摇头左右 12°（3.29 s）、思考抬头（4.02 s）、加快偷笑（4.573 s）、示教鞠躬（4.11 s）。
 - **语音动作联合**：等待量 0.30/0.50/1.90/0.90 s（见 `2026-12-03_D_voice_motion.md`）。
 - **多模块联调**：12-05 C 自动派发 `think/center/win_fast` 一局 `guesser_win`，控制器均 `controller_completed`（**无目视确认**）。
-- **待实机**：`win_cheer` 观感微调、`think_hand`（思考+右手）、`look_at_cards` 标定、自动派发下的 `nod/shake/bow`。
+- **待实机**：`win_cheer` 观感微调、`think_hand`（思考+右手）、`look_at_cards` 标定、自动派发下的 `nod/shake/bow`、视觉注视（`gaze_controller`，含人脸/卡牌/搜索）。
 
 ## 4. 问题排查与解决
 
@@ -78,7 +79,7 @@
 | --- | --- | --- |
 | HEAD | `198a7e5`（已 merge main + push） | `19b1502`（已 commit + merge 稳定分支 + push） |
 | 已实机验证 | 点头/摇头/抬头回正/加快偷笑/示教鞠躬 + 12-05 自动派发 | 同左（继承自稳定分支） |
-| 待实机/待联调 | —（可靠基准） | `win_cheer` 观感、`think_hand`、自动动作 `nod/shake/bow`、`look_at_cards` |
+| 待实机/待联调 | —（可靠基准） | `win_cheer` 观感、`think_hand`、自动动作 `nod/shake/bow`、`look_at_cards`、视觉注视 `gaze_controller` |
 
 **已搁置**：机器人接牌（玩法改为"牌举到眼前"）；头部版 `celebrate`（只有点头没手臂，观感不足）；`win_open` 张臂（被 `win_cheer` 取代作主方案，保留作对照）。
 
