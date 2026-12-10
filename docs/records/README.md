@@ -63,6 +63,8 @@
 - **思考动作**：全身 `head_toward_face`（4 s）→ 头版 `glance`（yaw±8/pitch+5）→ 12-09 改为**右手抬脸旁 + 头 glance**（`think_hand`），只动右臂、保留"思考"而不是偷笑式全身抖。
 - **轨迹连贯性**：早期用 DirectMethod 分步直写（5~12 个点）导致卡顿 → 统一走厂商三次贝塞尔轨迹引擎，只改关键帧。
 - **欢呼动作**：旧 win_cheer 用"视觉齐平"右−145/左+131 → 12-10 源码证明左右肩限位对称，改为复用举手.py 的对称 ±150（肩±150、肘∓70、屈肘 V 形），待实机复核对称性。
+- **思考动作 think**：glance 原 ±8/+5/停 0.45s → 12-10 实机选定 B 版 ±12/+8/停 0.6s（更明显、与点头 10° 区分）；`think_hand` 的右手抬手因与偷笑右手到脸旁区分不开，弃用。
+- **视觉注视接入 C 约定**：12-10 按 C 的 VISUAL_ATTENTION 文档实现能力声明（motion.look_at_person/search_card）+ settled 回执 + gaze_runner/gaze_action 执行器；离线单测通过，实机未验；search_card 卡牌实时位置源待与 B 协调。
 
 ## 6. 模块交付情况
 
