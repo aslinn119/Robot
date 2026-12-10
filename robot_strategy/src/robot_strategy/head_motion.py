@@ -33,8 +33,10 @@ def segments(action, start, amplitude, seconds, hz=50, *, lively=False, card_tar
         duration = max(seconds, max(abs(a - b) for a, b in zip(start, card_target)) / 15.)
         waypoints = [(tuple(card_target), duration)]
     elif action == 'think':
-        glance = (yaw + (-8. if yaw > 0 else 8.), pitch + 5.)
-        waypoints = [(glance, 0.65), (glance, 0.45), (start, 0.7)]
+        # 2026-12-10 选定 B 版（加强 glance）：yaw ±12、pitch +8、停留 0.6s，
+        # 比原 ±8/+5/0.45 更明显，与点头（10°）区分、更有"思考"观感。
+        glance = (yaw + (-12. if yaw > 0 else 12.), pitch + 8.)
+        waypoints = [(glance, 0.65), (glance, 0.6), (start, 0.7)]
     elif action == 'celebrate':
         waypoints = [((yaw, pitch - 12.), 0.65), ((yaw, pitch - 4.), 0.45),
                      ((yaw, pitch - 9.), 0.4), (start, 0.65)]
