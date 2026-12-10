@@ -1,3 +1,5 @@
+> 2026-12-10: Per-game motion degradation and operator re-enable. Voice and strategy continue after known ordinary motion failure; unknown executors still pause. See [MOTION_DEGRADATION.md](docs/MOTION_DEGRADATION.md).
+
 > 2026-12-10: Unified C startup: `bash start_referee.sh --check` then `bash start_referee.sh`. See [UNIFIED_STARTUP.md](docs/UNIFIED_STARTUP.md).
 
 > 2026-12-10: Resume repeats the interrupted question or pending final confirmation without counting again. See [PAUSE_RESUME_ACCEPTANCE.md](docs/PAUSE_RESUME_ACCEPTANCE.md).

@@ -1,4 +1,4 @@
-import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight} from './model.mjs';
+import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight,motionPresentation,motionReenableEvent} from './model.mjs';
 const $ = id => document.getElementById(id);
 let token = '', health = null, state = null, operator = null, viewing = null, archivedState = null;
 let busy = false, polling = false, connected = false, serverId = null, uncertain = null, noticeAt = 0;
@@ -36,7 +36,10 @@ function render() {
   setText('auth-status', token ? 'C 操作员已解锁' : '当前为只读观察模式');
   const step = viewing ? {owner:'历史记录',title:'当前为只读历史，返回当前对局后再操作。'} : nextStep(state,operator,connected);
   setText('next-owner',`现在该谁：${step.owner}`); setText('next-title',step.title);
-  setText('motion-mode',!operator ? '动作状态待查询' : operator.motion_enabled ? '动作联动已启用' : '动作未启用');
+  const motionView=motionPresentation(state,operator,health);
+  setText('motion-mode',motionView.text);
+  $('motion-reenable').hidden=!motionView.showReenable || Boolean(viewing);
+  $('motion-reenable').disabled=!motionView.canReenable || !token || !connected || busy || Boolean(uncertain);
   const robotAllowed = operator?.robot_enabled === true;
   $('runtime-mode').querySelector('[value="robot"]').disabled = !robotAllowed;
   if (!robotAllowed && $('runtime-mode').value === 'robot') $('runtime-mode').value = 'mock';
@@ -142,11 +145,12 @@ async function archives() {
     $('archives').replaceChildren(...nodes);
   } catch { /* Current status is still usable when the optional history call fails. */ }
 }
-function confirmAction(title, description, idle = false) {
+function confirmAction(title, description, idle = false, idleText = '我已确认旧进程停止，设备空闲') {
+  setText('idle-check-text',idleText);
   const dialog = $('confirm-dialog'); setText('confirm-title', title); setText('confirm-description', description); setText('confirm-error','');
   $('idle-check-row').hidden = !idle; $('idle-check').checked = false;
   return new Promise(resolve => {
-    const validate = event => { if (idle && !$('idle-check').checked) { event.preventDefault(); setText('confirm-error','请先人工确认旧进程停止且设备空闲。'); } };
+    const validate = event => { if (idle && !$('idle-check').checked) { event.preventDefault(); setText('confirm-error','请先完成现场检查并勾选确认。'); } };
     $('confirm-accept').addEventListener('click',validate);
     dialog.addEventListener('close',() => { $('confirm-accept').removeEventListener('click',validate); resolve(dialog.returnValue === 'accept'); },{once:true});
     dialog.returnValue = 'cancel'; dialog.showModal();
@@ -208,6 +212,15 @@ for (const role of roles) $(`reset-${role}`).addEventListener('click',async () =
   if (!accepted || !await refresh()) return;
   if (operator?.modules?.[role]?.instance_id !== previous) { notice('绑定已改变，请重新查询后操作。','warning'); return; }
   const id = uuid(); await sendAttempt({id,path:'/api/v1/events',body:JSON.stringify(resetEvent(role,previous,state,id)),headers:{},serverId});
+});
+$('motion-reenable').addEventListener('click',async () => {
+  if(busy || uncertain || !token || viewing || !await refresh()) return;
+  const binding={server:serverId,game:state?.game_id,epoch:state?.input_epoch,instance:operator?.modules?.D?.instance_id,fault:operator?.motion_fault?.command_id};
+  if(!motionPresentation(state,operator,health).canReenable) return;
+  if(!await confirmAction('重新启用本局动作','请先由 D 处理控制权限、检查设备空闲。启用后只执行后续动作，不重放失败动作，对局仍保持暂停。',true,'我已确认 D 完成权限检查，设备空闲')) return;
+  if(!await refresh() || serverId!==binding.server || state?.game_id!==binding.game || state?.input_epoch!==binding.epoch || operator?.modules?.D?.instance_id!==binding.instance || operator?.motion_fault?.command_id!==binding.fault) { notice('对局或 D 状态已改变，请重新核对。','warning');return; }
+  const id=uuid();
+  await sendAttempt({id,path:'/api/v1/events',body:JSON.stringify(motionReenableEvent(state,operator,id)),headers:{},serverId});
 });
 $('retry').addEventListener('click',() => { if (uncertain && uncertain.serverId === serverId) sendAttempt(uncertain); });
 $('dismiss-retry').addEventListener('click',async () => { if (await confirmAction('放弃本地重试记录','这不会撤销服务端已发生的操作。请先核对当前状态，避免再次提交同一意图。')) { uncertain = null; render(); } });

@@ -95,3 +95,17 @@ test('preflight locked or disconnected never certifies readiness',()=>{
  assert.equal(preflight({state:null,operator:null,health:null,connected:false,runtimeMode:'robot'}).ready,false);
  assert.match(nextStep(null,null,false).title,/连接中断/);
 });
+import {motionPresentation,motionReenableEvent} from '../web/console/model.mjs';
+test('motion degradation distinguishes strategy readiness and requires paused idle D to reenable',()=>{
+ const s={game_id:'g',input_epoch:3,phase:'waiting_answer',paused:false};
+ const o={motion_enabled:true,motion_status:'degraded',motion_fault:{command_id:'f'},modules:{D:{instance_id:'d',active_command_ids:[]}},blocking_tasks:[]};
+ assert.match(motionPresentation(s,o,{modules:{D:'ready'}}).text,/策略通道就绪/);
+ assert.equal(motionPresentation(s,o,{modules:{D:'ready'}}).canReenable,false);
+ s.paused=true;s.phase='paused';
+ assert.equal(motionPresentation(s,o,{modules:{D:'ready'}}).canReenable,true);
+ const event=motionReenableEvent(s,o,'r');assert.equal(event.input_epoch,3);assert.equal(event.payload.failed_command_id,'f');assert.equal(event.payload.module_instance_id,'d');
+ o.blocking_tasks=[{command_type:'motion.execute',executor_state:'unknown'}];
+ assert.equal(motionPresentation(s,o,{modules:{D:'ready'}}).canReenable,false);
+ assert.equal(motionPresentation(s,o,{modules:{D:'offline'}}).canReenable,false);
+ s.phase='finished';assert.equal(motionPresentation(s,o,{modules:{D:'ready'}}).showReenable,false);
+});

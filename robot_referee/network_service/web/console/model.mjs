@@ -86,7 +86,7 @@ export function recoveryFailureVisible(failure, state, serverId) {
 
 export function diagnosticEventText(row) {
   const reason = {TASK_FAILED:'任务失败',TASK_TIMEOUT:'任务超时',MODULE_OFFLINE:'模块心跳离线',EXPLICIT_PAUSE:'显式暂停请求'};
-  const kinds = {resume_waiting:'已请求恢复，等待任务收尾',resume_cancelled:'已撤销等待恢复',resume_wait_failed:'恢复等待已停止，请核对',game_cleanup:'本局任务已请求清理',module_rebound:'离线空闲实例自动接替',paused:'对局暂停',resume:'恢复对局',exit:'结束对局','task.accepted':'任务已接收','task.started':'任务已开始','task.result':'任务已结束',result_rejected:'回执被拒绝'};
+  const kinds = {motion_degraded:'本局动作已停用，策略继续',motion_reenabled:'已人工重新启用动作',resume_waiting:'已请求恢复，等待任务收尾',resume_cancelled:'已撤销等待恢复',resume_wait_failed:'恢复等待已停止，请核对',game_cleanup:'本局任务已请求清理',module_rebound:'离线空闲实例自动接替',paused:'对局暂停',resume:'恢复对局',exit:'结束对局','task.accepted':'任务已接收','task.started':'任务已开始','task.result':'任务已结束',result_rejected:'回执被拒绝'};
   const text = [row.at || '', kinds[row.kind] || '诊断事件', row.source ? `来源 ${row.source}` : '', reason[row.reason] || '', row.module || (row.modules || []).join('、'), row.command_type || '', row.code || '', row.status || '', Number.isInteger(row.input_epoch) ? `对局代次 ${row.input_epoch}` : '', Number.isInteger(row.command_epoch) ? `原任务代次 ${row.command_epoch}` : '', row.command_id ? `任务 ${row.command_id}` : ''].filter(Boolean).join(' · ');
   const differences = (row.differences || []).map(d => `${d.field}：原命令=${JSON.stringify(d.expected)}，回执=${JSON.stringify(d.actual)}`).join('；');
   return text + (differences ? '；字段差异：' + differences : '');
@@ -132,4 +132,19 @@ export function preflight({state,operator,health,connected,runtimeMode}) {
     }
   }
   return {ready:checks.every(c=>c.ok),checks};
+}
+
+export function motionPresentation(state,operator,health) {
+  const degraded=operator?.motion_status==='degraded';
+  const d=operator?.modules?.D;
+  const blocked=(operator?.blocking_tasks||[]).some(t=>t.command_type==='motion.execute');
+  return {
+    text: !operator ? '动作状态待查询' : degraded ? `本局动作已停用 · D ${health?.modules?.D==='ready' ? '策略通道就绪' : '状态待检查'}` : operator.motion_enabled ? '动作联动已启用' : '动作未启用',
+    showReenable: degraded && Boolean(state?.game_id) && state.phase!=='finished',
+    canReenable: degraded && state?.paused===true && health?.modules?.D==='ready' && !d?.active_command_ids?.length && !blocked,
+  };
+}
+export function motionReenableEvent(state,operator,id) {
+  if(!state?.paused || !operator?.motion_fault?.command_id || !operator?.modules?.D?.instance_id) throw new Error('请先暂停并检查 D 动作状态');
+  return {protocol_version:'1.0',request_id:id,game_id:state.game_id,input_epoch:state.input_epoch,source:'C',command_id:null,event_type:'control.motion_reenable',payload:{module_instance_id:operator.modules.D.instance_id,failed_command_id:operator.motion_fault.command_id,confirmed_idle:true}};
 }
