@@ -1,3 +1,5 @@
+> 2026-12-10: Unified C startup: `bash start_referee.sh --check` then `bash start_referee.sh`. See [UNIFIED_STARTUP.md](docs/UNIFIED_STARTUP.md).
+
 > 2026-12-10: Resume repeats the interrupted question or pending final confirmation without counting again. See [PAUSE_RESUME_ACCEPTANCE.md](docs/PAUSE_RESUME_ACCEPTANCE.md).
 
 > 2026-12-10: Ordinary questions and yes/no answers submit directly; final guess, reveal and exit still require confirmation. See [DIRECT_QUESTION_FLOW.md](docs/DIRECT_QUESTION_FLOW.md).

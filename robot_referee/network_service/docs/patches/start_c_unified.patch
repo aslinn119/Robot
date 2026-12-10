@@ -1,0 +1,37 @@
+--- a/start_c.sh
++++ b/start_c.sh
+@@ -1,27 +1,9 @@
+-#!/bin/bash
+-set -e
++#!/usr/bin/env bash
++set -euo pipefail
+ umask 077
+-here=$(cd "$(dirname "$0")" && pwd)
+-live=/home/lemon/roban_integration_20261203/Robot/robot_referee/network_service
+-cd "$live"
+-if ss -H -ltn 'sport = :8780' | grep -q .; then
+-    echo 'Port 8780 is already bound. Finish the game and stop the active referee first.'
+-    exit 1
++here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
++if [[ "${1:-}" == rollback ]]; then
++    shift
++    exec bash "$HOME/roban_integration_20261203/Robot/robot_referee/network_service/start_referee.sh" --profile robot "$@"
+ fi
+-if [ "${1:-}" = rollback ]; then
+-    exec .venv/bin/python -u tools/run_referee_server.py --host 0.0.0.0 --port 8780 --enable-robot
+-fi
+-for role in A B C D; do
+-    var=ROBAN_TOKEN_$role
+-    if [ -z "${!var:-}" ]; then
+-        echo "Missing $var in the referee terminal."
+-        exit 1
+-    fi
+-done
+-journal="$live/runtime/network_private"
+-if [ -f "$journal/network_private.json" ]; then
+-    saved=$(mktemp "$here/journal-before-motion.XXXXXX")
+-    cp -p "$journal/network_private.json" "$saved"
+-    chmod 600 "$saved"
+-fi
+-exec .venv/bin/python -u "$here/robot_referee/network_service/tools/run_referee_server.py" --host 0.0.0.0 --port 8780 --enable-robot --enable-motion --journal-dir "$journal" "$@"
++exec bash "$here/robot_referee/network_service/start_referee.sh" "$@"

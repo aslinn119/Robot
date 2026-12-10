@@ -18,7 +18,7 @@
     "tools/run_d_strategy_client.py": "ac9492fe10abd0c01cb19b8d47bd8d49464322e25bb720e5ad179b7dabcfe717",
     "tools/run_d_integration.py": "3a9d03524551ca0959d368b42ffa0255c189c42b419ded394b14d880be43ad0e",
     "tools/run_tests.py": "98b63f7558e109d784cb3e24dbe2936868a6f5e61252bbca709c6594636652fe",
-    "README.md": "851d98ce6454baade7fdd8e2066a517708866fe59ed0400d29c2f4734c39cfd4",
+    "README.md": "a24e5e9c3aa56270c4f28adcae81a37381611bd7795b7bfb2940dcf9dea5c73f",
     "docs/HTTP_INTERFACE_V1.md": "8c28e5bc6bd82d6fee87f2788c8cce1505cbea60c1c8ea6a070feff5fde0b868",
     "docs/D_STRATEGY_INTEGRATION.md": "36a3416de2ae1420bc03902fc82991ae5f36c238df8955e6fbb2a806c6a85a05",
     "requirements.txt": "b9ec8e56e6dc745a236f5d815473490fc542ef0628375aafb93a7794d5107ec4",
@@ -80,6 +80,11 @@
     "docs/B_WAIT_WINDOWS.md": "cf9b8820e8ebcabca20001593936797231321e9b0ab708beb10b8e24cf10bf30",
     "docs/DIRECT_QUESTION_FLOW.md": "b6c667abe571aeb2ddb605ec6b5b83711cd9009ea73cb9c2fa4aac7242e94f07",
     "tests/test_pause_resume_matrix.py": "beb4262430c3bc2e6776fb43b749bc3b86b4e879a30bdb968f34041d9a0787d6",
-    "docs/PAUSE_RESUME_ACCEPTANCE.md": "31acf042b753b1715cbbad59c283704402862041c401ab88aa19c40b0f299380"
+    "docs/PAUSE_RESUME_ACCEPTANCE.md": "31acf042b753b1715cbbad59c283704402862041c401ab88aa19c40b0f299380",
+    "start_referee.sh": "1862d8bf62c633eaf028034fcf78f8f83abc3ee77568c10613f4e311acf8178e",
+    "tools/start_referee.py": "932ac9220be60db36467f90c40ee0bcbadbfbd5e165591889df5940af8249955",
+    "tests/test_startup.py": "c4e431fc0a8fef1c156d686e11f8d63d87f2450c2eea49ac7089170e220ef6c2",
+    "docs/UNIFIED_STARTUP.md": "953971ebe4e3644d106c78320d105bfc11bd39744c7a56d17497eb7b73359a6e",
+    "docs/patches/start_c_unified.patch": "27518d15d1ba43574c549d934ae2065f21a554976da257989007a3794ec0d5ea"
   }
 }
