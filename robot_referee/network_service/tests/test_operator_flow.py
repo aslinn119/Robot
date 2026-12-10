@@ -5,7 +5,7 @@ class ResumeFlowTests(unittest.TestCase):
  def setUp(self):
   self.f=fixtures.ListenRecoveryTests('runTest');self.f.setUp();self.addCleanup(self.f.doCleanups)
  def paused_listener(self):
-  f=self.f;f.c.control('pause');f.fail(f.listen,'CANCELLED');return f.take()
+  f=self.f;f.c.control('pause');return f.listen
  def test_explicit_resume_stops_pause_listener_then_resumes(self):
   f=self.f;control=self.paused_listener();epoch=f.c.state['input_epoch']
   f.c.control('resume')

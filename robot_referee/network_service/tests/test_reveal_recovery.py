@@ -12,7 +12,7 @@ class RevealRecoveryTests(unittest.TestCase):
   pause=[r for r in f.c.diagnostic_events if r['kind']=='paused'][-1]
   self.assertEqual(pause['module'],'B');self.assertEqual(pause['code'],'NO_CARD')
  def test_paused_unsupported_explains_reveal_instead_of_generic_repeat(self):
-  f=self.f;f.c.state['phase']='reveal_capture';f.c.control('pause');f.fail(f.listen,'CANCELLED');cmd=f.take();p=cmd['payload']
+  f=self.f;f.c.state['phase']='reveal_capture';f.c.control('pause');f.fail(f.listen,'CANCELLED');f.c.command('speech.listen',dict(allowed_intents=['resume','exit','help'],pending_id=None,pending_version=None,question_id=None,max_listen_ms=30000));cmd=f.take();p=cmd['payload']
   f.done(cmd,dict(intent='unsupported',comparison=None,number=None,answer=None,pending_id=p['pending_id'],pending_version=p['pending_version'],question_id=p['question_id'],utterance='yes',parser='rule',reason='unsupported'))
   speech=f.take();text=speech['payload']['text'];self.assertIn('摄像头',text);self.assertIn('说是或不是不会恢复',text)
   self.assertTrue(f.c.state['paused']);self.assertEqual(f.c.state['remaining_questions'],7)

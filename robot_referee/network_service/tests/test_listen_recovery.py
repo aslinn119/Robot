@@ -48,8 +48,7 @@ class ListenRecoveryTests(unittest.TestCase):
 
     def test_paused_window_late_failure_releases_executor(self):
         self.c.control('pause')
-        self.done(self.listen,dict(intent='answer',comparison=None,number=None,answer=True,pending_id=None,pending_version=None,question_id=self.listen['payload']['question_id'],utterance='late',parser='rule',reason=None))
-        control=self.take()
+        control=self.listen
         self.now=self.c.deadlines[control['command_id']]+0.1
         self.c.tick()
         self.assertEqual(self.c.tasks[control['command_id']]['executor_state'],'unknown')
@@ -72,8 +71,7 @@ class ListenRecoveryTests(unittest.TestCase):
                 self.assertFalse(self.c.state['paused'])
                 prompt=self.take();self.done(prompt,{'spoken':True});cmd=self.take()
         self.assertTrue(self.c.state['paused'])
-        paused=self.take()
-        self.fail(paused,'NO_SPEECH')
+        self.assertIsNone(self.c.next('A','A','main')['command'])
         self.assertTrue(self.c.state['paused'])
         self.assertIsNone(self.c.next('A','A','main')['command'])
         self.assertFalse(any(t['executor_state']=='unknown' for t in self.c.tasks.values()))

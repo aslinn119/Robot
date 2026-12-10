@@ -93,6 +93,8 @@ function render() {
   const diagCurrent = diagnostics && diagnostics.game_id === state?.game_id && diagnostics.server_instance_id === serverId;
   const rows = diagCurrent ? diagnostics.events || [] : [];
   const pause = [...rows].reverse().find(row => row.kind === 'paused');
+  const causes = {TASK_FAILED:'任务失败',TASK_TIMEOUT:'任务超时',MODULE_OFFLINE:'模块离线',EXPLICIT_PAUSE:'显式暂停'};
+  setText('recovery-origin',pause ? `本次暂停起因：${pause.module || (pause.modules || []).join('、') || '操作请求'} · ${causes[pause.reason] || pause.reason || '待核对'}${pause.code ? ` · ${pause.code}` : ''}` : '暂停起因暂不可用，请解锁 C 后刷新诊断；不要仅按当前任务归责。');
   setText('pause-origin', state?.paused ? (pause ? '最近暂停记录：' + diagnosticEventText(pause) : '暂无本次暂停原因记录；旧版本产生的事件不能事后补造。') : '当前未暂停，可查看本局最近任务事件。');
   setText('diagnostic-status', diagnosticsUnavailable ? '当前服务尚未提供诊断接口，或诊断暂不可用。升级后需协调重启裁判才能记录新事件；当前对局不受页面升级影响。' : '仅显示本局最近 20 条事件；导出最多 200 条，不包含语音原文、牌值、图片或令牌。');
   $('diagnostic-events').replaceChildren(...rows.slice(-20).reverse().map(row => {const li=document.createElement('li');li.textContent=diagnosticEventText(row);return li;}));

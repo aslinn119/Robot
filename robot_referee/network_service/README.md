@@ -1,3 +1,5 @@
+> 2026-12-10：修正暂停后自动开 A 收音的设计，暂停期间由工作台恢复/结束，并直接显示最初暂停原因。见 [PAUSE_QUIET.md](docs/PAUSE_QUIET.md)。需协调重启 C 生效。
+
 > 2026-12-05：以动作版 C 为基线，新增下一步负责方、开局自检和可撤销的恢复收尾请求。详见 [OPERATOR_FLOW.md](docs/OPERATOR_FLOW.md)。后端需协调重启生效。
 
 > 2026-12-05：新增真实对局验收记录只读导出，区分实机配置、模拟、正常胜负及退出中断。见 [REAL_ACCEPTANCE.md](docs/REAL_ACCEPTANCE.md)。不需重启服务。

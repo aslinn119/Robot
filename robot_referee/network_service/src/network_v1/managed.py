@@ -103,6 +103,13 @@ class ManagedCoordinator(DurableCoordinator):
                     'blocking_tasks': [dict(command_id=cid, game_id=t['command']['game_id'], target=t['command']['target'], command_type=t['command']['command_type'], status=t['status'], executor_state=t['executor_state'], cancel_requested=t.get('cancel_requested',False), remaining_ms=max(0,int((self.deadlines.get(cid,self.clock())-self.clock())*1000)))
                                        for cid,t in self.tasks.items() if t['status'] in ('accepted','running') or t['executor_state']=='unknown']}
 
+    def listen(self):
+        # Pausing is quiet: do not create a new A task that blocks UI recovery.
+        # Existing tasks still need their real terminal acknowledgement.
+        if self.state and self.state['paused']:
+            return None
+        return super().listen()
+
     def command(self, kind, payload):
         if kind == 'speech.listen':
             payload = dict(payload, max_listen_ms=self.listen_window_ms)
