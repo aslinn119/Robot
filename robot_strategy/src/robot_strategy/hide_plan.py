@@ -3,8 +3,8 @@ import random
 
 from .strategy import answer_suggestion
 
-# 开局撒谎的概率（0.5 = 一半局撒谎、一半局全程诚实）
-LIE_PROBABILITY = 0.5
+# 开局撒谎的概率（7/8，与原始 randint(0,7) 的撒谎概率一致，只是轮次靠前了）
+LIE_PROBABILITY = 7 / 8
 # 撒谎轮次上限：撒谎只能落在第 1～LIE_TURN_MAX 问（靠前，确保玩家大概率问得到）
 LIE_TURN_MAX = 4
 
