@@ -18,7 +18,7 @@
     "tools/run_d_strategy_client.py": "ac9492fe10abd0c01cb19b8d47bd8d49464322e25bb720e5ad179b7dabcfe717",
     "tools/run_d_integration.py": "3a9d03524551ca0959d368b42ffa0255c189c42b419ded394b14d880be43ad0e",
     "tools/run_tests.py": "98b63f7558e109d784cb3e24dbe2936868a6f5e61252bbca709c6594636652fe",
-    "README.md": "5df7bb9dd791b520738c69b861f4cc6b6072cbbc7146a9579e49d6d0dd994ecf",
+    "README.md": "80cb107e12ef19f9e3d1e42d089d61fd153d2da4b495b6d8f244e7546941f3e7",
     "docs/HTTP_INTERFACE_V1.md": "8c28e5bc6bd82d6fee87f2788c8cce1505cbea60c1c8ea6a070feff5fde0b868",
     "docs/D_STRATEGY_INTEGRATION.md": "36a3416de2ae1420bc03902fc82991ae5f36c238df8955e6fbb2a806c6a85a05",
     "requirements.txt": "b9ec8e56e6dc745a236f5d815473490fc542ef0628375aafb93a7794d5107ec4",
@@ -37,12 +37,12 @@
     "docs/MODULE_RESET_AND_ROBOT_MODE.md": "f5d9e665f7457638104c9679637edde83fcd18848c8468a09a13ad060e214808",
     "tools/manage_module.py": "6eeeffb24e7d4ca043eca773d5acde7616c9e95df295c6c83539f9960641f60f",
     "src/network_v1/console.py": "ec19d43cedae7de9639272bab369e6d4fa9367f97182c285ac9e9b67ad11f911",
-    "web/console/index.html": "b80c2155e0dd2a278aee074697a47dcea7bc2316e9dbda261e6b97c83d52d811",
+    "web/console/index.html": "9eed52b0af68d6f622d36a3813ce643054c86e29dfb382484a07a5de54833c0f",
     "web/console/style.css": "960b0446451a1b9bf67e475497614c303c269f54d02191b6cecd95838283743a",
-    "web/console/model.mjs": "273c63f2c95912ab42d6e7ff051eac69765597e210294a982308779030e60f4d",
-    "web/console/app.mjs": "dbc47591f095b9537b9580202115e2f8cf75f59b5d7dde73bcc7c963ddfc3fe2",
+    "web/console/model.mjs": "99fb7c54bfca555c3dc6f5edddf41a77ba2486e5237134e0803a37c23f451c86",
+    "web/console/app.mjs": "c77cb960cb61408e55b378fd92c013ca82e10ed678fc1192d1b9c54c1d002c1b",
     "tests/test_console.py": "1dc8a4e6c0b6d900e0716491931295ebbf541b1b383b20aacc595638b4029616",
-    "tests/console_model.test.mjs": "6d2aac30f53b5622a7a0a0de5ea88dd787457d486972fc25d33c95086c26cab6",
+    "tests/console_model.test.mjs": "723c5567852ff9509c10be54c64b012235529afffb79fcfb270edbfc566645af",
     "docs/REFEREE_CONSOLE.md": "55bd5fbc8be19d96952306768f2531103de4ff2d102e4c1a728a79ead66ea128",
     "src/network_v1/reports.py": "200dea1b279b65f710016dff0f8d1f3e05df602c4cb8d0af8926e4926a06031b",
     "tests/test_reports.py": "87a7a641a5bbc9fed8d6b7f9f77cc998dde128ce4f7e750939570b7537cbb603",
@@ -92,6 +92,7 @@
     "docs/MOTION_DEGRADATION.md": "d92a368b98b7145edd116ca838774ab6769b49441d93a625ec4793b43b080082",
     "src/network_v1/acceptance.py": "4d5c74a2b3065263feb12bca4d6d4f730dbed42b4f4b0f5685a561f207e369fe",
     "tests/test_acceptance_summary.py": "9db8aaaae0dcf74f34cfed758a9614f207b3d49e1d898f52895a2bfcd9737f24",
-    "docs/ACCEPTANCE_SUMMARY.md": "eb932486988d74b3be55bdf0d8acbd04f8145544b823a7cd82c64eda25f2f66f"
+    "docs/ACCEPTANCE_SUMMARY.md": "eb932486988d74b3be55bdf0d8acbd04f8145544b823a7cd82c64eda25f2f66f",
+    "docs/FAULT_GUIDANCE.md": "a994a7244aad61379f4fe367b235541bfda858480eb13c39b992d2f8f7401b2a"
   }
 }

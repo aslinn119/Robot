@@ -1,3 +1,5 @@
+> 2026-12-10: Task-specific fault guidance in the console. Refresh with Ctrl+F5; no C restart required. See [FAULT_GUIDANCE.md](docs/FAULT_GUIDANCE.md).
+
 > 2026-12-10: End-of-game acceptance summary with pause and motion receipt counters, included in public exports. See [ACCEPTANCE_SUMMARY.md](docs/ACCEPTANCE_SUMMARY.md).
 
 > 2026-12-10: Per-game motion degradation and operator re-enable. Voice and strategy continue after known ordinary motion failure; unknown executors still pause. See [MOTION_DEGRADATION.md](docs/MOTION_DEGRADATION.md).

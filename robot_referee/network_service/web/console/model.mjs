@@ -158,3 +158,21 @@ export function acceptanceText(state) {
   const status={disabled:'未启用',not_executed:'无执行回执',pending:'等待收尾',unknown:'执行状态未知',degraded:'本局已停用',failed:'有失败回执',reported_success:'收到成功回执',cancelled:'有取消回执'}[a.motion_status]||'未记录';
   return `${base} · 暂停 ${count(a.pause_count)} 次\n动作：${status}${a.motion_ever_degraded?' · 本局曾降级':''}\n成功回执 ${count(a.motion_success_count)} / 失败 ${count(a.motion_failed_count)} / 待收尾 ${count(a.motion_pending_count)} / 未知 ${count(a.motion_unknown_count)}\n动作回执不代表现场效果已验证。`;
 }
+export function faultGuidance(state,pause,operator) {
+  if(!state?.paused || pause?.kind!=='paused' || pause.game_id!==state.game_id || pause.input_epoch!==state.input_epoch) return null;
+  const owner=['A','B','D'].includes(pause.module)?pause.module:'操作员';
+  const unknown=(operator?.blocking_tasks||[]).some(t=>t.executor_state==='unknown' && (t.command_id===pause.command_id || t.target===pause.module));
+  if(unknown || pause.code==='EXECUTOR_STATE_UNKNOWN') return {owner,title:'执行状态尚未确定',action:`请 ${owner} 核对原任务并补报真实终态；无法补报时，先停止旧进程、确认设备空闲，再由 C 复位。`,next:'状态查清前保持暂停，不要强制标记完成。'};
+  if(pause.reason==='EXPLICIT_PAUSE') return {owner:'操作员',title:'对局已手动暂停',action:'查看当前是否还有任务等待收尾。',next:'准备继续时点击恢复；服务端会再次核验。'};
+  if(pause.reason==='MODULE_OFFLINE') return {owner:pause.modules?.filter(r=>['A','B','D'].includes(r)).join('、')||owner,title:'模块连接中断',action:'请对应成员检查客户端和网络，确认连接的是当前裁判实例。',next:'处理实例冲突并恢复就绪后，再恢复对局。'};
+  const kind=pause.command_type,code=pause.code;
+  if(owner==='B' && kind==='registration.confirm' && code==='CAPABILITY_UNAVAILABLE') return {owner,title:'B 私密确认不可用',action:'请 B 检查客户端是否在前台交互终端运行、Y/N 输入是否可用；也可能是输入已关闭，具体异常需查 B 日志。',next:'处理后点击恢复，重试私密确认；通常无需重启 C。'};
+  if(owner==='B' && kind==='registration.confirm' && code==='TIMEOUT') return {owner,title:'B 私密确认等待超时',action:'请藏牌玩家查看 B 的私密窗口，按 Y 确认或 N 重新识别。',next:'恢复后按新一轮确认窗口操作，不使用旧窗口的结果。'};
+  if(owner==='B' && kind==='vision.capture' && code==='NO_CARD') return {owner,title:'B 未获得稳定牌面',action:'请完整展示卡牌标记，放稳并减少遮挡、反光，B 检查相机画面。',next:'调整后点击恢复，重新识牌。'};
+  if(owner==='B' && kind==='vision.capture' && code==='CAPABILITY_UNAVAILABLE') return {owner,title:'B 识牌能力或配置不匹配',action:'请 B 核对相机话题、标记字典和检测阈值是否与 C 命令一致；该错误不等于识牌超时。',next:'配置处理好并就绪后，再恢复重试。'};
+  if(owner==='A' && kind==='speech.listen' && code==='NO_SPEECH') return {owner,title:'A 未取得语音回答',action:'请 A 检查录音服务与收音日志；漏听原因尚未确定。',next:'恢复后，玩家在新的收音窗口直接重答当前问题。'};
+  if(owner==='A' && kind==='speech.say' && ['TTS_FAILED','TIMEOUT','CAPABILITY_UNAVAILABLE'].includes(code)) return {owner,title:'A 播报未正常完成',action:'请 A 检查播报服务和完成回执，确认旧播报已结束。',next:'处理后恢复，由 C 重述当前待办。'};
+  if(owner==='D' && kind==='motion.execute') return {owner,title:'D 动作未正常完成',action:'请 D 查看本地动作日志，核对控制权限、设备状态和停稳情况；错误码不足以判定具体原因。',next:operator?.motion_status==='degraded'?'本局动作已停用；处理后可按需人工重新启用，不重放失败动作。':'真实终态和停稳确认后，再按恢复条件处理。'};
+  if(code==='TIMEOUT' || pause.reason==='TASK_TIMEOUT') return {owner,title:'任务等待超时',action:`请 ${owner} 检查原任务是否仍在执行，并回报完成、失败或取消。`,next:'按下方收尾条件处理，不重复启动同一任务。'};
+  return {owner,title:'任务故障待排查',action:`请 ${owner} 核对该任务的本地日志；当前错误码不足以确定底层原因。`,next:'处理原因并满足下方恢复条件后，再点击恢复。'};
+}

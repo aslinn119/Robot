@@ -1,4 +1,4 @@
-import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight,motionPresentation,motionReenableEvent,acceptanceText} from './model.mjs';
+import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight,motionPresentation,motionReenableEvent,acceptanceText,faultGuidance} from './model.mjs';
 const $ = id => document.getElementById(id);
 let token = '', health = null, state = null, operator = null, viewing = null, archivedState = null;
 let busy = false, polling = false, connected = false, serverId = null, uncertain = null, noticeAt = 0;
@@ -98,6 +98,10 @@ function render() {
   const diagCurrent = diagnostics && diagnostics.game_id === state?.game_id && diagnostics.server_instance_id === serverId;
   const rows = diagCurrent ? diagnostics.events || [] : [];
   const pause = [...rows].reverse().find(row => row.kind === 'paused');
+  const guide=faultGuidance(state,pause,operator);
+  $('recovery-guidance').hidden=!guide;
+  if(guide && !diagnosis.blocked) setText('recovery-title',guide.title);
+  setText('recovery-guidance',guide ? `${diagnosis.blocked ? guide.title+'\n' : ''}由 ${guide.owner} 处理：${guide.action}\n${guide.next}` : '');
   const causes = {TASK_FAILED:'任务失败',TASK_TIMEOUT:'任务超时',MODULE_OFFLINE:'模块离线',EXPLICIT_PAUSE:'显式暂停'};
   setText('recovery-origin',pause ? `本次暂停起因：${pause.module || (pause.modules || []).join('、') || '操作请求'} · ${causes[pause.reason] || pause.reason || '待核对'}${pause.code ? ` · ${pause.code}` : ''}` : '暂停起因暂不可用，请解锁 C 后刷新诊断；不要仅按当前任务归责。');
   setText('pause-origin', state?.paused ? (pause ? '最近暂停记录：' + diagnosticEventText(pause) : '暂无本次暂停原因记录；旧版本产生的事件不能事后补造。') : '当前未暂停，可查看本局最近任务事件。');

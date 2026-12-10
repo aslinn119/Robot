@@ -116,3 +116,23 @@ test('acceptance summary distinguishes pending receipts and missing historical m
  delete state.acceptance;assert.match(acceptanceText(state),/未采集/);
  state.phase='waiting_answer';assert.equal(acceptanceText(state),'');
 });
+import {faultGuidance} from '../web/console/model.mjs';
+test('fault guidance separates B private terminal failure from capture configuration',()=>{
+ const s={game_id:'g',input_epoch:3,paused:true};
+ const p={kind:'paused',game_id:'g',input_epoch:3,reason:'TASK_FAILED',module:'B',command_type:'registration.confirm',command_id:'c',code:'CAPABILITY_UNAVAILABLE',message:'PRIVATE_DO_NOT_DISPLAY'};
+ const confirmation=faultGuidance(s,p,{});assert.match(confirmation.title,/私密确认/);assert.match(confirmation.action,/终端/);assert.match(confirmation.next,/无需重启 C/);assert.doesNotMatch(JSON.stringify(confirmation),/PRIVATE_DO_NOT_DISPLAY/);
+ p.command_type='vision.capture';const capture=faultGuidance(s,p,{});assert.match(capture.action,/字典/);assert.doesNotMatch(capture.action,/Y\/N/);
+ p.code='NO_CARD';assert.match(faultGuidance(s,p,{}).action,/放稳/);
+});
+test('fault guidance never diagnoses stale games or promises recovery for unknown executors',()=>{
+ const s={game_id:'g',input_epoch:3,paused:true};
+ const p={kind:'paused',game_id:'g',input_epoch:3,reason:'TASK_FAILED',module:'B',command_type:'registration.confirm',command_id:'c',code:'CAPABILITY_UNAVAILABLE'};
+ const unknown=faultGuidance(s,p,{blocking_tasks:[{command_id:'c',target:'B',executor_state:'unknown'}]});assert.match(unknown.title,/尚未确定/);assert.match(unknown.next,/保持暂停/);
+ assert.equal(faultGuidance({...s,paused:false},p,{}),null);assert.equal(faultGuidance(s,{...p,game_id:'old'},{}),null);assert.equal(faultGuidance(s,{...p,input_epoch:2},{}),null);
+});
+test('speech and motion suggestions distinguish observations from unproven causes',()=>{
+ const s={game_id:'g',input_epoch:3,paused:true};const p={kind:'paused',game_id:'g',input_epoch:3,reason:'TASK_FAILED',module:'A',command_type:'speech.listen',code:'NO_SPEECH'};
+ assert.match(faultGuidance(s,p,{}).title,/未取得语音/);assert.match(faultGuidance(s,p,{}).action,/尚未确定/);
+ const d=faultGuidance(s,{...p,module:'D',command_type:'motion.execute',code:'ACTION_FAILED'},{});assert.match(d.action,/不足以判定/);assert.doesNotMatch(d.action,/不是 2/);
+ const unknown=faultGuidance(s,{...p,code:'SOME_NEW_ERROR'},{});assert.match(unknown.title,/待排查/);
+});
