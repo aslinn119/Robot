@@ -483,6 +483,29 @@ class ManagedCoordinator(DurableCoordinator):
             self.listen_failures = 0
         return result
 
+    def resume_prompt(self):
+        s = self.state
+        pending = s.get('pending')
+        if pending:
+            kind = pending['kind']
+            if kind == 'exit':
+                return '刚才说到是否结束本局，请说确认或取消。'
+            if kind == 'final_submit':
+                label = '我的最终猜测' if s['mode'] == 'player_hides' else '你的最终提交'
+                return '接着刚才的，%s是%s。请说确认或取消。' % (label, pending['number'])
+            if kind == 'reveal':
+                return '接着核验牌面，识别结果是%s。请说确认或取消。' % pending['number']
+            if kind == 'question':
+                return '刚才的问题是数字%s%s吗？请说确认或取消。' % ({'gt':'大于','lt':'小于','eq':'等于'}[pending['comparison']], pending['number'])
+        if s['phase'] == 'waiting_answer' and s.get('locked_question'):
+            question = s['locked_question']
+            return '回来啦，接着刚才这题：数字%s%s吗？请直接回答是或不是。' % ({'gt':'大于','lt':'小于','eq':'等于'}[question['comparison']], question['number'])
+        if s['phase'] == 'waiting_question':
+            if s['remaining_questions'] == 0:
+                return '七次问题问完啦，请提交你的最终猜测。'
+            return '回来啦，轮到你提问！还剩%s次，直接说问题就好。' % s['remaining_questions']
+        return super().resume_prompt()
+
     def complete_requested_resume(self):
         if not self.state or not self.state['paused'] or not self.state.get('resume_requested'):
             return

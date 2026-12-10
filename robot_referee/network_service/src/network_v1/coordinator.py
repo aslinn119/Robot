@@ -156,9 +156,12 @@ class Coordinator(Transport):
             if s['phase'] == 'waiting_strategy':
                 self.strategy()
             else:
-                self.say('回来啦，接着过招！请按当前提示继续。', 'feedback', 'listen')
+                self.say(self.resume_prompt(), 'feedback', 'listen')
         else:
             self.finish('exited', 'USER_EXIT', None)
+
+    def resume_prompt(self):
+        return '回来啦，接着过招！请按当前提示继续。'
 
     def apply_result(self, cmd, r):
         kind = cmd['command_type']
