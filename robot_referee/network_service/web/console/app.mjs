@@ -1,4 +1,4 @@
-import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight,motionPresentation,motionReenableEvent} from './model.mjs';
+import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight,motionPresentation,motionReenableEvent,acceptanceText} from './model.mjs';
 const $ = id => document.getElementById(id);
 let token = '', health = null, state = null, operator = null, viewing = null, archivedState = null;
 let busy = false, polling = false, connected = false, serverId = null, uncertain = null, noticeAt = 0;
@@ -67,6 +67,8 @@ function render() {
   setText('history-count', history.length ? `已确认 ${history.length} 次提问` : '尚无正式问答'); setText('question-total', history.length);
   const pending = pendingText(display?.pending);
   $('pending').hidden = !pending; setText('pending', pending);
+  const acceptanceSummary=acceptanceText(display);
+  $('acceptance-summary').hidden=!acceptanceSummary;setText('acceptance-summary-text',acceptanceSummary);
   const result = resultText(display); $('result').hidden = !result; setText('result', result);
   $('question-rows').replaceChildren(...history.map((q,i) => makeRow([String(i+1).padStart(2,'0'),questionText(q),q.answer === true ? '是' : q.answer === false ? '不是' : '—','已确认'])));
   $('empty-history').hidden = history.length > 0;

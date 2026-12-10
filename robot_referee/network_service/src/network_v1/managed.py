@@ -7,6 +7,7 @@ from .durable import DurableCoordinator
 from .transport import ProtocolError, OWNERS
 from . import visual_attention as attention
 from . import motion_policy as motion_guard
+from . import acceptance
 
 
 def uuid_valid(value):
@@ -35,10 +36,23 @@ class ManagedCoordinator(DurableCoordinator):
         else:
             super().__init__(tokens, directory, clock)
 
+    def public(self):
+        with self.lock:
+            state = super().public()
+            if state and isinstance(state.get('acceptance'),dict):
+                state['acceptance'] = acceptance.project(state,self.tasks)
+            return state
+
     def diagnostic(self, kind, **fields):
         row = dict(at=datetime.now().astimezone().isoformat(timespec='seconds'), kind=kind,
                    game_id=self.state['game_id'] if self.state else None,
                    input_epoch=self.state['input_epoch'] if self.state else None, source=getattr(self, '_diagnostic_source', 'system'), **fields)
+        metrics = self.state.get('acceptance') if self.state else None
+        if isinstance(metrics,dict):
+            if kind == 'paused':metrics['pause_count'] += 1
+            if kind == 'motion_degraded':metrics['motion_ever_degraded'] = True
+            if self.state['phase'] == 'finished':
+                self.archives[self.state['game_id']] = self.public()
         self.diagnostic_events.append(row)
         del self.diagnostic_events[:-2000]
 
@@ -278,6 +292,7 @@ class ManagedCoordinator(DurableCoordinator):
                 response, replay = super(ManagedCoordinator, self).create_game(role, body, key)
                 if not replay:
                     self.listen_failures = 0
+                    self.state['acceptance'] = dict(version=1,pause_count=0,motion_enabled=self.auto_motion and self.state['runtime_mode']=='robot',motion_ever_degraded=False)
                 return response, replay
             return self._transaction(operation)
 

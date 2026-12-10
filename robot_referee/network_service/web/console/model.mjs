@@ -148,3 +148,13 @@ export function motionReenableEvent(state,operator,id) {
   if(!state?.paused || !operator?.motion_fault?.command_id || !operator?.modules?.D?.instance_id) throw new Error('请先暂停并检查 D 动作状态');
   return {protocol_version:'1.0',request_id:id,game_id:state.game_id,input_epoch:state.input_epoch,source:'C',command_id:null,event_type:'control.motion_reenable',payload:{module_instance_id:operator.modules.D.instance_id,failed_command_id:operator.motion_fault.command_id,confirmed_idle:true}};
 }
+
+export function acceptanceText(state) {
+  if(state?.phase!=='finished') return '';
+  const a=state.acceptance;
+  const count=value=>Number.isInteger(value) && value>=0 ? String(value) : '未记录';
+  const base=`${labels.modes[state.mode]||'未知玩法'} · 正式问答 ${Array.isArray(state.history)?state.history.length:0} 次`;
+  if(a?.version!==1) return `${base}\n旧记录未采集暂停及动作统计。`;
+  const status={disabled:'未启用',not_executed:'无执行回执',pending:'等待收尾',unknown:'执行状态未知',degraded:'本局已停用',failed:'有失败回执',reported_success:'收到成功回执',cancelled:'有取消回执'}[a.motion_status]||'未记录';
+  return `${base} · 暂停 ${count(a.pause_count)} 次\n动作：${status}${a.motion_ever_degraded?' · 本局曾降级':''}\n成功回执 ${count(a.motion_success_count)} / 失败 ${count(a.motion_failed_count)} / 待收尾 ${count(a.motion_pending_count)} / 未知 ${count(a.motion_unknown_count)}\n动作回执不代表现场效果已验证。`;
+}

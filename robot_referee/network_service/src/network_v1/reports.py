@@ -4,6 +4,7 @@ import io
 import json
 import re
 from datetime import datetime
+from .acceptance import public_summary
 
 GAME_ID = re.compile(r'[a-f0-9]{32}\Z')
 PHASES = {'idle','registration_capture','registration_confirm','waiting_question','waiting_question_confirm','waiting_strategy','waiting_answer','waiting_answer_confirm','waiting_final_confirm','reveal_capture','reveal_confirm','paused','finished'}
@@ -59,7 +60,7 @@ def build_report(state):
     category = 'active' if not finished else ('normal' if result and result['outcome'] in ('guesser_win','hider_win') else result['outcome'] if result and result['outcome'] in ('invalid','exited','interrupted') else 'unknown')
     return dict(report_schema='roban.public_report.v1', generated_at=datetime.now().astimezone().isoformat(timespec='seconds'),
                 verification_notice=NOTICE, hardware_validation='not_assessed', game=game,
-                summary=dict(category=category, confirmed_question_count=len(history), remaining_questions=number(state.get('remaining_questions'),0,7), duration_seconds=duration),
+                summary=dict(category=category, confirmed_question_count=len(history), remaining_questions=number(state.get('remaining_questions'),0,7), duration_seconds=duration, acceptance=public_summary(state)),
                 history=history, result=result)
 
 
@@ -68,12 +69,12 @@ def question(row):
     return '数字%s%s吗？' % (operator,row['number']) if operator and row['number'] is not None else '无效问题字段'
 
 
-HEADERS = ['局号','玩法','运行模式','阶段','结束分类','结果','结束原因','开始时间','结束时间','时长秒','已确认提问数','剩余提问数','最终猜测','公开牌值','假话次数','核验说明']
+HEADERS = ['局号','玩法','运行模式','阶段','结束分类','结果','结束原因','开始时间','结束时间','时长秒','已确认提问数','剩余提问数','最终猜测','公开牌值','假话次数','核验说明','暂停次数','动作状态','动作成功回执数','动作失败数','动作待收尾数','动作未知数','曾动作降级']
 
 
 def summary_row(report):
     g, s, r = report['game'], report['summary'], report['result'] or {}
-    return [g['game_id'],MODES.get(g['mode'],'未知'),g['runtime_mode'],g['phase'],s['category'],r.get('outcome'),r.get('reason_code'),g['started_at'],g['ended_at'],s['duration_seconds'],s['confirmed_question_count'],s['remaining_questions'],g['final_submission'],r.get('revealed_number'),r.get('lie_count'),NOTICE]
+    return [g['game_id'],MODES.get(g['mode'],'未知'),g['runtime_mode'],g['phase'],s['category'],r.get('outcome'),r.get('reason_code'),g['started_at'],g['ended_at'],s['duration_seconds'],s['confirmed_question_count'],s['remaining_questions'],g['final_submission'],r.get('revealed_number'),r.get('lie_count'),NOTICE] + [(s.get('acceptance') or {}).get(k) for k in ('pause_count','motion_status','motion_success_count','motion_failed_count','motion_pending_count','motion_unknown_count','motion_ever_degraded')]
 
 
 def csv_cell(value):
@@ -118,6 +119,15 @@ def export_report(state, format_name):
     if report['result']:
         lines += ['', '## 结束后的公开核验','', '- 公开牌值：'+str(r['revealed_number'] if r['revealed_number'] is not None else '未公开'),
                   '- 假话次数：'+str(r['lie_count'] if r['lie_count'] is not None else '未核验')]
+    a = s.get('acceptance')
+    if a:
+        lines += ['', '## 本局运行摘要','', '- 暂停次数：'+str(a['pause_count']),
+                  '- 动作状态：'+a['motion_status'],
+                  '- 动作成功回执 / 失败 / 待收尾 / 未知：%s / %s / %s / %s' % (a['motion_success_count'],a['motion_failed_count'],a['motion_pending_count'],a['motion_unknown_count']),
+                  '- 本局曾动作降级：'+('是' if a['motion_ever_degraded'] else '否'),
+                  '动作成功仅指模块成功回执，不代表现场动作效果已人工验证。']
+    else:
+        lines += ['', '## 本局运行摘要','', '旧记录未采集暂停及动作统计，不能按零次或成功补记。']
     lines += ['', '## 验收边界','', '本文件只根据公开状态生成，不包含私密日志、图片或模块内部执行结果。',
               '未统计人工介入、语音准确率、识牌准确率或模块响应耗时，不能推断这些指标。',
               '真实设备验收结论、测试人员、现场观察和视频编号需另行记录。','']

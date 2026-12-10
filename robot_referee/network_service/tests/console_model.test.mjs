@@ -109,3 +109,10 @@ test('motion degradation distinguishes strategy readiness and requires paused id
  assert.equal(motionPresentation(s,o,{modules:{D:'offline'}}).canReenable,false);
  s.phase='finished';assert.equal(motionPresentation(s,o,{modules:{D:'ready'}}).showReenable,false);
 });
+import {acceptanceText} from '../web/console/model.mjs';
+test('acceptance summary distinguishes pending receipts and missing historical measurements',()=>{
+ const state={phase:'finished',mode:'player_hides',history:[],acceptance:{version:1,pause_count:2,motion_status:'pending',motion_success_count:0,motion_failed_count:0,motion_unknown_count:0,motion_pending_count:1,motion_ever_degraded:false}};
+ assert.match(acceptanceText(state),/等待收尾/);assert.match(acceptanceText(state),/暂停 2/);
+ delete state.acceptance;assert.match(acceptanceText(state),/未采集/);
+ state.phase='waiting_answer';assert.equal(acceptanceText(state),'');
+});
