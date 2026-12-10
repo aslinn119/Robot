@@ -1,0 +1,5 @@
+--- start_c.sh
++++ start_c.sh
+@@
+-exec .venv/bin/python -u "$here/robot_referee/network_service/tools/run_referee_server.py" --host 0.0.0.0 --port 8780 --enable-robot --enable-motion --journal-dir "$journal"
++exec .venv/bin/python -u "$here/robot_referee/network_service/tools/run_referee_server.py" --host 0.0.0.0 --port 8780 --enable-robot --enable-motion --journal-dir "$journal" "$@"

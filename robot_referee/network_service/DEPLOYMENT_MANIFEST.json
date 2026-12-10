@@ -4,7 +4,7 @@
     "src/network_v1/coordinator.py": "d9ddabfce1af472bcd106e3a114ecfc796534b0a71350a4d313f0b19d0f6f4e8",
     "src/network_v1/durable.py": "9a0a23efe1e02980d605bc019d542f787b14db5028a3eecd0aaeb6226080ac2f",
     "src/network_v1/d_strategy_adapter.py": "4dd26bc18e2b6f06e54705d64117dafd779db6992a863e132c3e68e715f631d3",
-    "src/network_v1/player.py": "82011ab94fa773878dfcca55832efadb3487c35274a94688fd4f1fbd2f989253",
+    "src/network_v1/player.py": "98d92c7af668ee8b4920041c1a28a06c54b04ea73a7c113a276b4c4a209cff69",
     "src/network_v1/transport.py": "8d8d58e6f1495ab13781a17f9587fd619584c6f2e75fbb1e22a9a00272540b9b",
     "src/network_v1/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "src/vendor_d/strategy.py": "ff3c604a27645206ddd6b1bb3648725936d4875a20522d4bd2d974e76265ea7a",
@@ -14,11 +14,11 @@
     "tests/test_network_durable.py": "4acb119ec0b258b27162a84801b5a6cfdea074ca7e8e417fd6f1fbcc15d434fe",
     "tests/test_network_player.py": "2f6e02572aecb18a59ece7edbd7c3fe8e2d5f6ec8f97238335b5eeac0b1d5e2f",
     "tests/test_d_integration.py": "bf8aa50d0a76d6a10490d1f99cadb6c44dbc123f51316603163610543bab88db",
-    "tools/run_referee_server.py": "28c88b4f0c16b1ffdc8ea72b3567e6f8c7fe59d053b1222367996363e7282692",
+    "tools/run_referee_server.py": "b3fee251c7e8c9419540979bbbeb6fba7e8ec928591ea8af8f9bc855439b6ae6",
     "tools/run_d_strategy_client.py": "ac9492fe10abd0c01cb19b8d47bd8d49464322e25bb720e5ad179b7dabcfe717",
     "tools/run_d_integration.py": "3a9d03524551ca0959d368b42ffa0255c189c42b419ded394b14d880be43ad0e",
     "tools/run_tests.py": "98b63f7558e109d784cb3e24dbe2936868a6f5e61252bbca709c6594636652fe",
-    "README.md": "3cf89062b9a6c4913115622b6065b5a29c2de72817beddf1bbbdc8d662890bf6",
+    "README.md": "16976304dd5bb6d7a70e4d26c4cd93513d9a26ef8999317c8e64fcaacbd33564",
     "docs/HTTP_INTERFACE_V1.md": "8c28e5bc6bd82d6fee87f2788c8cce1505cbea60c1c8ea6a070feff5fde0b868",
     "docs/D_STRATEGY_INTEGRATION.md": "36a3416de2ae1420bc03902fc82991ae5f36c238df8955e6fbb2a806c6a85a05",
     "requirements.txt": "b9ec8e56e6dc745a236f5d815473490fc542ef0628375aafb93a7794d5107ec4",
@@ -32,7 +32,7 @@
     "tests/test_vendor_d_hide_plan.py": "ea00b19e95ab6b0e2f60479d1e2f56e6f7bac062e0730d1e6db20e0ceabc16f9",
     "tests/test_vendor_d_team_strategy.py": "d8596820797c0c68edc4f413668124d733903e1c84dd965d74204f950aac4052",
     "docs/D_STRATEGY_SOURCE.json": "b72c6a33557b06cb5f91617787490537881dcbfd5f96b0ca888ffd9d13081d25",
-    "src/network_v1/managed.py": "26b81c715828a2bcf0cd3fe294bfe85ba9640b19aed189b58669553b3792b7d7",
+    "src/network_v1/managed.py": "81471122f7f867f8c6311b5ad81d8289063fa9043e41ecaa9e942f2b2838a500",
     "tests/test_managed.py": "9c81cb8459c210b4f2855df255d59f7655b7421aa3280dfd103f5b116beac47e",
     "docs/MODULE_RESET_AND_ROBOT_MODE.md": "f5d9e665f7457638104c9679637edde83fcd18848c8468a09a13ad060e214808",
     "tools/manage_module.py": "6eeeffb24e7d4ca043eca773d5acde7616c9e95df295c6c83539f9960641f60f",
@@ -71,6 +71,10 @@
     "tests/test_operator_flow.py": "f3bb2330f52a314192f393ef9421b1c218366f844a5196e87fd8739df6309a6f",
     "docs/OPERATOR_FLOW.md": "535494718c1390c3b73cd34bbe2e9c020f1fbacb0d43eaf5bbabf3732c049525",
     "tests/test_pause_quiet.py": "e0f70f9e343584459d0f8834156e93f60412c83bc246cb2cc1a3fedfe62b4dc6",
-    "docs/PAUSE_QUIET.md": "290a843cbe103a3c5b3cd6a95306a5ec7d9e214a3cab743bfd86ea91f99275ce"
+    "docs/PAUSE_QUIET.md": "290a843cbe103a3c5b3cd6a95306a5ec7d9e214a3cab743bfd86ea91f99275ce",
+    "src/network_v1/visual_attention.py": "04775fe3510ab5e6bc4e0195124c92c01b24fdffaaddfe205f1083357e3fdebf",
+    "tests/test_visual_attention.py": "ee09a589f5fa82a3967c5a0cab98a61ae49b63b2f7a1a1c646bab3b6185e655e",
+    "docs/VISUAL_ATTENTION_C.md": "1ded01cfe884bb85c398157d72d51c8f093d6f6d36e42fd981904d57be730c4d",
+    "docs/patches/start_c_forward_args.patch": "c4bad3e2bcafacbfee5a79c9baddbfa467f5e00a6cef9adc53ae1459a574d3c8"
   }
 }

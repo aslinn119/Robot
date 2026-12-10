@@ -5,6 +5,7 @@ from datetime import datetime
 from .coordinator import uid
 from .durable import DurableCoordinator
 from .transport import ProtocolError, OWNERS
+from . import visual_attention as attention
 
 
 def uuid_valid(value):
@@ -13,7 +14,7 @@ def uuid_valid(value):
 
 class ManagedCoordinator(DurableCoordinator):
     def __init__(self, tokens, directory, clock=None, enable_robot=False, listen_seconds=30,
-                 *, enable_motion=False):
+                 *, enable_motion=False, thinking_action='think', enable_card_search=False):
         if type(listen_seconds) is not int or not 5 <= listen_seconds <= 120:
             raise ValueError('listen_seconds must be an integer from 5 to 120')
         self.listen_window_ms = listen_seconds * 1000
@@ -22,6 +23,12 @@ class ManagedCoordinator(DurableCoordinator):
             raise ValueError('自动动作需要启用实机模式')
         self.motion_enabled = False  # 受管模式在播报入队时配对，旧触发分支保持关闭。
         self.auto_motion = enable_motion
+        if thinking_action not in ('think','look_at_person'):
+            raise ValueError('Unknown thinking action')
+        if (thinking_action!='think' or enable_card_search) and not enable_motion:
+            raise ValueError('Visual attention requires explicit motion enablement')
+        self.thinking_action = thinking_action
+        self.enable_card_search = enable_card_search
         if clock is None:
             super().__init__(tokens, directory)
         else:
@@ -99,7 +106,7 @@ class ManagedCoordinator(DurableCoordinator):
                                        runtime_mode=m.get('runtime_mode'), capabilities=m.get('capabilities', []),
                                        active_command_ids=m.get('active_command_ids', []))
                                 for r in 'ABD' for m in [self.modules.get(r, {})]},
-                    'robot_enabled': self.allow_robot, 'motion_enabled': self.auto_motion,
+                    'robot_enabled': self.allow_robot, 'motion_enabled': self.auto_motion, 'thinking_action':self.thinking_action, 'card_search_enabled':self.enable_card_search,
                     'blocking_tasks': [dict(command_id=cid, game_id=t['command']['game_id'], target=t['command']['target'], command_type=t['command']['command_type'], status=t['status'], executor_state=t['executor_state'], cancel_requested=t.get('cancel_requested',False), remaining_ms=max(0,int((self.deadlines.get(cid,self.clock())-self.clock())*1000)))
                                        for cid,t in self.tasks.items() if t['status'] in ('accepted','running') or t['executor_state']=='unknown']}
 
@@ -110,7 +117,15 @@ class ManagedCoordinator(DurableCoordinator):
             return None
         return super().listen()
 
+    def capture_without_attention(self, purpose):
+        return super().capture(purpose)
+
+    def capture(self, purpose):
+        if attention.route_capture(self,purpose):return
+        return super().capture(purpose)
+
     def command(self, kind, payload):
+        if kind=='motion.execute':attention.validate_dispatch(self,payload)
         if kind == 'speech.listen':
             payload = dict(payload, max_listen_ms=self.listen_window_ms)
         return super().command(kind, payload)
@@ -139,8 +154,9 @@ class ManagedCoordinator(DurableCoordinator):
         if purpose == 'question' and not self.state['history'] and not any(
                 t['command']['game_id'] == self.state['game_id']
                 and t['command']['command_type'] == 'motion.execute'
-                and t['command']['payload']['action'] == 'think' for t in self.tasks.values()):
-            motion = self.motion_speech('think', 'thinking', 1.90, '我想好了。', 'feedback')
+                and t['command']['payload']['action'] in ('think','look_at_person') for t in self.tasks.values()):
+            action='look_at_person' if self.thinking_action=='look_at_person' and attention.capable(self,attention.CAP_PERSON) else 'think'
+            motion = self.motion_speech(action, 'thinking', 1.90, '我想好了。', 'feedback')
             # 首问同时等过渡播报结束和 D 完成回正。
             question = self.command('speech.say', dict(text=text, purpose=purpose, answer_id=None, sync_group_id=None))
             self.after_say[question] = after
@@ -163,8 +179,17 @@ class ManagedCoordinator(DurableCoordinator):
         with self.lock:
             result = super().next(role, module, lane)
             command = result['command']
-            if module != 'A' or not command:
-                return result
+            if not command:return result
+            active_vision=any(t['command']['command_type']=='vision.capture' and (t['status'] in ('accepted','running') or t['executor_state']=='unknown') for t in self.tasks.values())
+            active_motion=any(t['command']['command_type']=='motion.execute' and (t['status'] in ('queued','accepted','running') or t['executor_state']=='unknown') for t in self.tasks.values())
+            if module=='B' and command['command_type']=='vision.capture' and active_motion:return {'command':None}
+            if module=='D' and lane=='motion' and active_vision:return {'command':None}
+            if module=='D' and lane=='motion' and command['payload'].get('action')=='search_card' and not attention.search_allowed(self.state):
+                def cancel_search():
+                    self.tasks[command['command_id']].update(status='cancelled',remaining_ms=0)
+                self._transaction(cancel_search)
+                return {'command':None}
+            if module != 'A':return result
             task = self.tasks[command['command_id']]
             if barrier := task.get('_after_motion'):
                 motion = self.tasks[barrier]
@@ -189,21 +214,24 @@ class ManagedCoordinator(DurableCoordinator):
             return result
 
     def apply_result(self, command, result):
-        super().apply_result(command, result)
+        super().apply_result(command, attention.validate_result(command,result))
+        if command['command_type']=='motion.execute' and command['payload'].get('action')=='search_card':
+            attention.continue_capture(self,command)
         if command['command_type'] == 'speech.listen':
             self.listen_failures = 0
 
     def handle_failure(self, command, payload):
         if self.state['paused']:
             return
-        if self.auto_motion and command['command_type'] == 'motion.execute' and command['payload']['reason'] in ('spoken_answer', 'thinking'):
+        if attention.handle_failure(self,command,payload):return
+        if self.auto_motion and command['command_type'] == 'motion.execute' and command['payload']['reason'] in ('spoken_answer', 'thinking') and command['payload']['action'] not in attention.NEW_ACTIONS:
             self.diagnostic('motion_failed', module='D', command_id=command['command_id'], command_type='motion.execute')
             return
         if command['command_type'] == 'speech.listen' and payload['status'] == 'failed' and (payload.get('error') or {}).get('code') == 'NO_SPEECH' and self.listen_failures < 2:
             self.listen_failures += 1
             self.say('没有收到回答，请在提示后再说一次。', 'feedback', 'listen')
             return
-        self._pause_reason = dict(reason='TASK_FAILED', module=command['target'], command_id=command['command_id'], command_type=command['command_type'], code=(payload.get('error') or {}).get('code') if (payload.get('error') or {}).get('code') in ('NO_CARD','NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','CANCELLED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
+        self._pause_reason = dict(reason='TASK_FAILED', module=command['target'], command_id=command['command_id'], command_type=command['command_type'], code=(payload.get('error') or {}).get('code') if (payload.get('error') or {}).get('code') in ('NO_FACE','NO_TARGET','EXECUTOR_STATE_UNKNOWN','NO_CARD','NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','CANCELLED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
         try:
             super().handle_failure(command, payload)
         finally:
@@ -294,6 +322,7 @@ class ManagedCoordinator(DurableCoordinator):
             raise ProtocolError(409, 'INSTANCE_RETIRED')
         caps, active = payload['capabilities'], payload['active_command_ids']
         allowed = {kind for kind, (owner, _) in OWNERS.items() if owner == role}
+        if role=='D':allowed |= {attention.CAP_PERSON,attention.CAP_SEARCH}
         if payload['runtime_mode'] not in ('mock', 'robot') or not isinstance(caps, list) or any(not isinstance(c, str) or c not in allowed for c in caps) or len(set(caps)) != len(caps) or not isinstance(active, list) or len(active) > (2 if role == 'D' else 1) or any(not uuid_valid(c) for c in active) or len(set(active)) != len(active):
             raise ProtocolError(400, 'BAD_REQUEST')
         for cid in active:
@@ -317,7 +346,18 @@ class ManagedCoordinator(DurableCoordinator):
                 self.heartbeat_check(role, event, instance)
                 if (role, event.get('request_id')) not in self.receipts:
                     self.take_over_idle_module(role, event, instance)
+            candidate=self.tasks.get(event.get('command_id')) if isinstance(event,dict) else None
+            if (candidate and candidate['command']['target']==role and self.modules.get(role,{}).get('instance')==instance
+                    and event.get('event_type')=='task.result' and isinstance(event.get('payload'),dict)
+                    and event['payload'].get('status')=='success'):
+                attention.validate_result(candidate['command'],event['payload'].get('result') or {})
             result, replay = super(ManagedCoordinator, self).event(role, event, instance)
+            if (not replay and candidate and candidate['command']['command_type']=='motion.execute'
+                    and candidate['command']['payload'].get('action') in attention.NEW_ACTIONS
+                    and event.get('event_type')=='task.result' and event['payload']['status']!='success'
+                    and (event['payload'].get('error') or {}).get('settled') is not True):
+                candidate['executor_state']='unknown'
+
             if not replay and event.get('event_type') in ('task.accepted','task.started','task.result'):
                 task = self.tasks.get(event.get('command_id'))
                 if task:
@@ -325,7 +365,7 @@ class ManagedCoordinator(DurableCoordinator):
                     self.diagnostic(event['event_type'], module=role, command_id=cmd['command_id'], command_type=cmd['command_type'], command_epoch=cmd['input_epoch'], disposition=result.get('disposition'), status=task['status'])
                     if event['event_type']=='task.result' and task['status']=='failed' and self.state and cmd['game_id']==self.state['game_id'] and cmd['input_epoch']==self.state['input_epoch']:
                         code=(event['payload'].get('error') or {}).get('code')
-                        self.diagnostic('task_fault',module=role,command_id=cmd['command_id'],command_type=cmd['command_type'],code=code if code in ('NO_CARD','NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
+                        self.diagnostic('task_fault',module=role,command_id=cmd['command_id'],command_type=cmd['command_type'],code=code if code in ('NO_FACE','NO_TARGET','EXECUTOR_STATE_UNKNOWN','NO_CARD','NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
             if heartbeat and not replay:
                 module = self.modules[role]
                 module.update(seen=self.clock(), runtime_mode=event['payload']['runtime_mode'],

@@ -8,6 +8,7 @@ from datetime import datetime
 from PIL import Image
 from .coordinator import Coordinator, uid
 from .transport import ProtocolError
+from .visual_attention import marker_center
 
 
 class GameCoordinator(Coordinator):
@@ -135,7 +136,8 @@ class GameCoordinator(Coordinator):
 
     def capture_result(self, cmd, r):
         fields = {'purpose','value','marker_id','consistent_frames','frame_seq','captured_at','evidence_id'}
-        if set(r) != fields or r['purpose'] != cmd['payload']['purpose'] or type(r['value']) is not int or not 1 <= r['value'] <= 10 or type(r['marker_id']) is not int or r['marker_id'] != r['value']-1 or type(r['consistent_frames']) is not int or r['consistent_frames'] < 3 or type(r['frame_seq']) is not int or r['frame_seq'] < 0:
+        center=marker_center(r)
+        if set(r) not in (fields, fields | {'marker_center_px'}) or r['purpose'] != cmd['payload']['purpose'] or type(r['value']) is not int or not 1 <= r['value'] <= 10 or type(r['marker_id']) is not int or r['marker_id'] != r['value']-1 or type(r['consistent_frames']) is not int or r['consistent_frames'] < 3 or type(r['frame_seq']) is not int or r['frame_seq'] < 0:
             raise ProtocolError(400, 'BAD_RESULT')
         try:
             stamp = datetime.fromisoformat(r['captured_at'])
@@ -147,6 +149,7 @@ class GameCoordinator(Coordinator):
         if not evidence or evidence['command_id'] != cmd['command_id'] or evidence['game_id'] != cmd['game_id']:
             raise ProtocolError(409, 'EVIDENCE_REQUIRED')
         self.candidate = dict(id=uid(), version=self.capture_attempt, value=r['value'], evidence_id=r['evidence_id'])
+        if center is not None:self.candidate['marker_center_px']=center
         if r['purpose'] == 'registration':
             self.state['phase'] = 'registration_confirm'
             self.private_confirm()
