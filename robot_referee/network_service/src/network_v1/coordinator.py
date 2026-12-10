@@ -206,6 +206,11 @@ class Coordinator(Transport):
                 raise ProtocolError(400, 'BAD_RESULT')
             if intent == 'question' and (r['comparison'] not in ('gt','lt','eq') or s['remaining_questions'] == 0):
                 raise ProtocolError(409, 'INVALID_INTENT')
+            if intent == 'question':
+                s['locked_question'] = dict(question_id=uid(), comparison=r['comparison'], number=r['number'])
+                s['phase'] = 'waiting_strategy'
+                self.strategy()
+                return
             s['pending'] = dict(pending_id=uid(), pending_version=1, kind=intent, comparison=r['comparison'] if intent == 'question' else None, number=r['number'] if intent != 'exit' else None, answer=None)
             s['phase'] = 'waiting_question_confirm' if intent == 'question' else 'waiting_final_confirm'
             text = ('问题：数字%s%s。' % ({'gt':'大于','lt':'小于','eq':'等于'}[r['comparison']], r['number'])) if intent == 'question' else ('最终提交数字%s。' % r['number'] if intent == 'final_submit' else '结束当前对局。')

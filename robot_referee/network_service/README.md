@@ -1,3 +1,5 @@
+> 2026-12-10: Ordinary questions and yes/no answers submit directly; final guess, reveal and exit still require confirmation. See [DIRECT_QUESTION_FLOW.md](docs/DIRECT_QUESTION_FLOW.md).
+
 > 2026-12-10: B capture window 45s; private confirmation 60s. See [B_WAIT_WINDOWS.md](docs/B_WAIT_WINDOWS.md). Restart C for new task settings.
 
 > 2026-12-10：C 台词改为轻松俏皮风格，保留精确是/不是、确认词和动作时序。见 [PLAYFUL_DIALOGUE.md](docs/PLAYFUL_DIALOGUE.md)。需协调重启 C 加载。

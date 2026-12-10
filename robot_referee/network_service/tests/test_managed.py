@@ -243,7 +243,7 @@ class ManagedTests(unittest.TestCase):
                         def utter(intent,number=None,comparison=None):
                             cmd=f.take();p=cmd['payload']
                             f.done(cmd,dict(intent=intent,number=number,comparison=comparison,answer=None,pending_id=p['pending_id'],pending_version=p['pending_version'],question_id=p['question_id'],utterance='simulated robot-mode device',parser='rule',reason=None))
-                        utter('question',5,'gt');f.prompt();utter('confirm')
+                        utter('question',5,'gt')
                         cmd=f.take('D','strategy')
                         f.done(cmd,dict(decision='answer',comparison=None,number=None,answer=True,lie_applied=False,candidates=[],certainty='not_final'))
                         f.prompt();utter('final_submit',7);f.prompt();utter('confirm')

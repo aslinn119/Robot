@@ -100,7 +100,7 @@ def player_game(lab,lie_round=None):
 def robot_game(lab):
     lab.create('robot_hides');lab.capture();cmd=lab.take('B');lab.done(cmd,dict(candidate_id=cmd['payload']['candidate_id'],candidate_version=cmd['payload']['candidate_version'],confirmed=True))
     speech=lab.prompt();lab.check('7' not in speech['payload']['text'],'Opening public speech hides the registered card')
-    lab.input('question',number=5,comparison='gt');lab.prompt();lab.input('confirm');lab.strategy();lab.prompt()
+    lab.input('question',number=5,comparison='gt');lab.strategy();lab.prompt()
     lab.input('final_submit',number=7);lab.prompt();lab.input('confirm');s=lab.state()
     lab.check(s['phase']=='finished' and s['result']['outcome']=='guesser_win','Player guess flow ends with correct synthetic card')
 

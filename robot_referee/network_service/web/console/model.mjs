@@ -5,7 +5,7 @@ export const labels = {
   outcomes: {guesser_win:'猜牌方获胜', hider_win:'藏牌方获胜', invalid:'本局无效', exited:'已主动结束', interrupted:'对局中断'},
 };
 export const descriptions = {
-  idle:'选择玩法，在模块准备好后开始。', registration_capture:'卡牌正面朝机器人，玩家不要看牌面。', registration_confirm:'由 B 的私密界面确认识别结果，公开页面不显示牌值。', waiting_question:'机器人已记住卡牌，等待玩家提出问题。', waiting_question_confirm:'问题复述后需确认；确认前不消耗提问次数。', waiting_strategy:'D 仅提供策略建议，C 核验后才提交。', waiting_answer:'请直接回答“是”或“不是”；没听清时会提示重答。', waiting_answer_confirm:'回答等待确认，取消不扣次数。', waiting_final_confirm:'最终猜测等待确认，尚未结束对局。', reveal_capture:'最终猜测已锁定，现在把牌面展示给摄像头。', reveal_confirm:'确认公开揭牌结果后，裁判才能判定胜负。', paused:'请处理暂停原因，再恢复或结束对局。', finished:'可查看公开记录，或准备下一局。',
+  idle:'选择玩法，在模块准备好后开始。', registration_capture:'卡牌正面朝机器人，玩家不要看牌面。', registration_confirm:'由 B 的私密界面确认识别结果，公开页面不显示牌值。', waiting_question:'机器人已记住卡牌，等待玩家提出问题。', waiting_question_confirm:'旧版待确认问题，请确认或取消。普通新问题直接提交。', waiting_strategy:'D 仅提供策略建议，C 核验后才提交。', waiting_answer:'请直接回答“是”或“不是”；没听清时会提示重答。', waiting_answer_confirm:'回答等待确认，取消不扣次数。', waiting_final_confirm:'最终猜测等待确认，尚未结束对局。', reveal_capture:'最终猜测已锁定，现在把牌面展示给摄像头。', reveal_confirm:'确认公开揭牌结果后，裁判才能判定胜负。', paused:'请处理暂停原因，再恢复或结束对局。', finished:'可查看公开记录，或准备下一局。',
 };
 export function questionText(q) {
   const operation = {gt:'大于',lt:'小于',eq:'等于'}[q?.comparison];
@@ -104,7 +104,7 @@ export function nextStep(state, operator, connected = true) {
   const text = {
     registration_capture:['玩家 / B','请把牌面识别标记朝向摄像头，自己不要看牌面；保持不动。'],
     registration_confirm:['B 操作员','请在 B 的私密界面核对识牌结果，公开工作台不显示牌值。'],
-    waiting_question:['玩家','请提出问题，例如“大于五吗”；听完复述后确认。'],
+    waiting_question:['玩家','请直接提问，例如“大于五吗”；无需确认。'],
     waiting_question_confirm:['玩家','请说“确认”提交问题，或说“取消”重新提问。'],
     waiting_strategy:['D / 机器人','正在计算下一步，请等待机器人提问或回答。'],
     waiting_answer:['玩家','请直接回答“是”或“不是”，不需要再次确认。'],

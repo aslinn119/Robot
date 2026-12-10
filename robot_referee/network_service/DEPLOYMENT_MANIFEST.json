@@ -1,7 +1,7 @@
 {
   "source": "C referee project + unchanged D strategy snapshot",
   "files": {
-    "src/network_v1/coordinator.py": "0146a8af238a574f4c8a0fc50234618622a1a8a42599cf6eed97a4c7651b4572",
+    "src/network_v1/coordinator.py": "f2ffd1f3c6ed84c25bfbdf514e0f1a512735c65fd3a04b6d0ca530681554734d",
     "src/network_v1/durable.py": "fd77461b16ece90abd07117c49250f92808c9ccd15f9211fcb1a909d6d5041ca",
     "src/network_v1/d_strategy_adapter.py": "4dd26bc18e2b6f06e54705d64117dafd779db6992a863e132c3e68e715f631d3",
     "src/network_v1/player.py": "29d26c1b40b1bf4dc4e466d678a0925d503cd2b3b817b3b74b18f4a55b8e8261",
@@ -10,7 +10,7 @@
     "src/vendor_d/strategy.py": "ff3c604a27645206ddd6b1bb3648725936d4875a20522d4bd2d974e76265ea7a",
     "src/vendor_d/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "tests/test_network_foundation.py": "81f92c1fcffbff913d40c36b0190cd779d8578773998fb6629d3f898fa6c1b50",
-    "tests/test_network_game.py": "ca6744773cab4363c52ee1dfa9c545eaa4759d680ec109dbf7ded3de5b6b38e0",
+    "tests/test_network_game.py": "b1a96ae1399d073c2628ea652556143da1b695be30d9d05db3bf810adfaa4579",
     "tests/test_network_durable.py": "4acb119ec0b258b27162a84801b5a6cfdea074ca7e8e417fd6f1fbcc15d434fe",
     "tests/test_network_player.py": "2f6e02572aecb18a59ece7edbd7c3fe8e2d5f6ec8f97238335b5eeac0b1d5e2f",
     "tests/test_d_integration.py": "bf8aa50d0a76d6a10490d1f99cadb6c44dbc123f51316603163610543bab88db",
@@ -18,7 +18,7 @@
     "tools/run_d_strategy_client.py": "ac9492fe10abd0c01cb19b8d47bd8d49464322e25bb720e5ad179b7dabcfe717",
     "tools/run_d_integration.py": "3a9d03524551ca0959d368b42ffa0255c189c42b419ded394b14d880be43ad0e",
     "tools/run_tests.py": "98b63f7558e109d784cb3e24dbe2936868a6f5e61252bbca709c6594636652fe",
-    "README.md": "9bb4b8f22ab283ab628c628dffa612b3a93160a92e7c97f55307ee8231bc96ad",
+    "README.md": "dbd9859ce7f2413ee9206dc1edbce39275fc6303334e810a09f1f2e5c626af6c",
     "docs/HTTP_INTERFACE_V1.md": "8c28e5bc6bd82d6fee87f2788c8cce1505cbea60c1c8ea6a070feff5fde0b868",
     "docs/D_STRATEGY_INTEGRATION.md": "36a3416de2ae1420bc03902fc82991ae5f36c238df8955e6fbb2a806c6a85a05",
     "requirements.txt": "b9ec8e56e6dc745a236f5d815473490fc542ef0628375aafb93a7794d5107ec4",
@@ -33,13 +33,13 @@
     "tests/test_vendor_d_team_strategy.py": "d8596820797c0c68edc4f413668124d733903e1c84dd965d74204f950aac4052",
     "docs/D_STRATEGY_SOURCE.json": "b72c6a33557b06cb5f91617787490537881dcbfd5f96b0ca888ffd9d13081d25",
     "src/network_v1/managed.py": "e08132bc05f1a707df21599d6db9eba0238249adafec8063be05d19356effd32",
-    "tests/test_managed.py": "9c81cb8459c210b4f2855df255d59f7655b7421aa3280dfd103f5b116beac47e",
+    "tests/test_managed.py": "61f453bc31e1dca4a2d3b64da148fea4dc19a5cb8ff7d680598e607d286c02c7",
     "docs/MODULE_RESET_AND_ROBOT_MODE.md": "f5d9e665f7457638104c9679637edde83fcd18848c8468a09a13ad060e214808",
     "tools/manage_module.py": "6eeeffb24e7d4ca043eca773d5acde7616c9e95df295c6c83539f9960641f60f",
     "src/network_v1/console.py": "ec19d43cedae7de9639272bab369e6d4fa9367f97182c285ac9e9b67ad11f911",
-    "web/console/index.html": "de6a64f95a6cc6d37ed8a18f05ee4939354d3b1b20f312606c8cd707de9f8fed",
+    "web/console/index.html": "4143383f6b2897f69481cd81a400c2e3a5171a7c1829328118319f15a65d7ff7",
     "web/console/style.css": "9fdab2f37bd97b3fbf96b8c539cd7b861b084fe286b99a7509ce5fc7a5b91174",
-    "web/console/model.mjs": "b472b371add0687d0dfd7b1a83a42decbd9958033e1c48b2e085ffcf2865d322",
+    "web/console/model.mjs": "f5681e5ea204611da9b700e2877f9062b43ca3f53323481a88d3fff9299ea5f7",
     "web/console/app.mjs": "5b260be3f851020a731f0ad80d3d292fb75793c2cd41d420756b4820c9d378bc",
     "tests/test_console.py": "1dc8a4e6c0b6d900e0716491931295ebbf541b1b383b20aacc595638b4029616",
     "tests/console_model.test.mjs": "a104cafbf9e5431329681f6b6e5911226c58eba4ebded39871442ef76cb0559f",
@@ -56,7 +56,7 @@
     "docs/DIAGNOSTICS.md": "5ad4e5bb40ed4d906b4230eceeef7dbcc5be5e5fe289d57d12db0ae1d3dcc846",
     "tests/test_cleanup_reconnect.py": "562afa39e50660f69e4f6990f4b0ac4d7baad76bbbf20fd83eea13837694c0ad",
     "tests/test_restart_reconnect.py": "83ae40db112cff66ab5e8abc3987f17eb2bb33c0fc808e50d813ad994eb6d1d8",
-    "tools/run_mock_acceptance.py": "46c42381319c10198ad4547137a5690e5969176980d34cc06a64075d06ebeedc",
+    "tools/run_mock_acceptance.py": "98007b1510ea26286504da64c7f9f46e9a002bea56998bfaa10f2e0f5fb6ba48",
     "docs/MOCK_ACCEPTANCE.md": "d955e2929393a40944504394810e9093c70ee77007bf1a8d7bd7b4076ffba063",
     "tests/test_mock_acceptance_tool.py": "b44f9b17d9be1d2344a7a20ed04abad99ac49125d242969bfbb493cfb37422b5",
     "src/network_v1/notices.py": "5365c4e6006139cc6e6e3c5d5549a99dddec909fda8770189a40e94091068b78",
@@ -77,6 +77,7 @@
     "docs/VISUAL_ATTENTION_C.md": "1ded01cfe884bb85c398157d72d51c8f093d6f6d36e42fd981904d57be730c4d",
     "docs/patches/start_c_forward_args.patch": "c4bad3e2bcafacbfee5a79c9baddbfa467f5e00a6cef9adc53ae1459a574d3c8",
     "docs/PLAYFUL_DIALOGUE.md": "b75de40d2bbfee0a596cfc2e27344fcda55c25786b26ba59ea77b2ef3a9afd1f",
-    "docs/B_WAIT_WINDOWS.md": "cf9b8820e8ebcabca20001593936797231321e9b0ab708beb10b8e24cf10bf30"
+    "docs/B_WAIT_WINDOWS.md": "cf9b8820e8ebcabca20001593936797231321e9b0ab708beb10b8e24cf10bf30",
+    "docs/DIRECT_QUESTION_FLOW.md": "b6c667abe571aeb2ddb605ec6b5b83711cd9009ea73cb9c2fa4aac7242e94f07"
   }
 }

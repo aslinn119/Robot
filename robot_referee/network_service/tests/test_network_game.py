@@ -49,8 +49,6 @@ class NetworkGameTests(unittest.TestCase):
     def question(self, answer=True, lie=False):
         self.prompt()
         self.utter('question', 5, 'gt')
-        self.prompt()
-        self.utter('confirm')
         cmd = self.take('D', 'strategy')
         return self.done(cmd, dict(decision='answer', comparison=None, number=None, answer=answer, lie_applied=lie, candidates=[], certainty='not_final'))
 
@@ -81,8 +79,6 @@ class NetworkGameTests(unittest.TestCase):
         self.question(False, True)
         self.prompt()
         self.utter('question', 5, 'gt')
-        self.prompt()
-        self.utter('confirm')
         cmd = self.take('D', 'strategy')
         with self.assertRaises(ProtocolError):
             self.done(cmd, dict(decision='answer', comparison=None, number=None, answer=False, lie_applied=True, candidates=[], certainty='not_final'))
@@ -91,9 +87,9 @@ class NetworkGameTests(unittest.TestCase):
         self.done(cmd, dict(decision='answer', comparison=None, number=None, answer=True, lie_applied=False, candidates=[], certainty='not_final'))
         self.assertEqual(self.c.public()['remaining_questions'], 5)
 
-    def test_cancel_no_count(self):
+    def test_cancel_final_no_count(self):
         self.prompt()
-        self.utter('question', 5, 'gt')
+        self.utter('final_submit', 5)
         self.prompt()
         self.utter('cancel')
         self.assertEqual(self.c.public()['remaining_questions'], 7)
@@ -119,7 +115,7 @@ class NetworkGameTests(unittest.TestCase):
 
     def test_bad_pending_is_rejected(self):
         self.prompt()
-        self.utter('question', 5, 'gt')
+        self.utter('final_submit', 5)
         self.prompt()
         cmd = self.take()
         with self.assertRaises(ProtocolError):
@@ -131,8 +127,6 @@ class NetworkGameTests(unittest.TestCase):
         for _ in range(6):
             self.prompt()
             self.utter('question', 5, 'gt')
-            self.prompt()
-            self.utter('confirm')
             cmd = self.take('D', 'strategy')
             self.done(cmd, dict(decision='answer', comparison=None, number=None, answer=True, lie_applied=False, candidates=[], certainty='not_final'))
         self.prompt()
@@ -140,6 +134,17 @@ class NetworkGameTests(unittest.TestCase):
         self.assertNotIn('question', cmd['payload']['allowed_intents'])
         self.assertIn('final_submit', cmd['payload']['allowed_intents'])
         self.assertEqual(len(self.c.public()['history']), 7)
+
+    def test_question_directly_locks_without_confirmation_or_early_count(self):
+        self.prompt()
+        self.utter('question', 5, 'gt')
+        state = self.c.public()
+        self.assertEqual(state['phase'], 'waiting_strategy')
+        self.assertIsNone(state['pending'])
+        self.assertEqual(state['remaining_questions'], 7)
+        self.assertEqual(state['locked_question']['number'], 5)
+        self.assertIsNone(self.c.next('A', 'A', 'main')['command'])
+        self.assertEqual(self.take('D', 'strategy')['command_type'], 'strategy.decide')
 
     def test_create_idempotence_and_auth(self):
         response, replay = self.c.create_game('C', self.body, self.key)
@@ -154,17 +159,15 @@ class NetworkGameTests(unittest.TestCase):
             self.done(cmd, {'spoken': False})
         self.assertEqual(self.c.lookup('A', cmd['command_id'])['status'], 'running')
 
-    def test_duplicate_confirm_does_not_requeue_strategy(self):
+    def test_duplicate_question_does_not_requeue_strategy(self):
         self.prompt()
-        self.utter('question', 5, 'gt')
-        self.prompt()
-        (_, _), event = self.utter('confirm')
+        (_, _), event = self.utter('question', 5, 'gt')
         self.c.event('A', event, self.instances['A'])
         self.assertEqual(sum(t['command']['command_type'] == 'strategy.decide' for t in self.c.tasks.values()), 1)
 
     def test_resume_rotates_pending(self):
         self.prompt()
-        self.utter('question', 5, 'gt')
+        self.utter('final_submit', 5)
         old = self.c.public()['pending']
         self.control('pause')
         self.control('resume')
