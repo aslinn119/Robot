@@ -148,7 +148,7 @@ class ManagedCoordinator(DurableCoordinator):
             if outcome in ('guesser_win', 'hider_win'):
                 guessing = self.state['mode'] == 'player_hides'
                 won = outcome == ('guesser_win' if guessing else 'hider_win')
-                phrase = ('太好了，我猜对啦！' if guessing else '这局我赢了。') if won else '这局你赢了。'
+                phrase = ('嘿嘿，谜底被我逮到啦！' if guessing else '嘿嘿，这回我把秘密守住啦！') if won else '这局你赢啦，我的小脑筋甘拜下风！'
                 self.motion_speech('celebrate' if won else 'bow', 'result', .90, phrase, purpose, after)
                 return
         if purpose == 'question' and not self.state['history'] and not any(
@@ -156,7 +156,7 @@ class ManagedCoordinator(DurableCoordinator):
                 and t['command']['command_type'] == 'motion.execute'
                 and t['command']['payload']['action'] in ('think','look_at_person') for t in self.tasks.values()):
             action='look_at_person' if self.thinking_action=='look_at_person' and attention.capable(self,attention.CAP_PERSON) else 'think'
-            motion = self.motion_speech(action, 'thinking', 1.90, '我想好了。', 'feedback')
+            motion = self.motion_speech(action, 'thinking', 1.90, '小脑筋转好啦，我想好了！', 'feedback')
             # 首问同时等过渡播报结束和 D 完成回正。
             question = self.command('speech.say', dict(text=text, purpose=purpose, answer_id=None, sync_group_id=None))
             self.after_say[question] = after
@@ -229,7 +229,7 @@ class ManagedCoordinator(DurableCoordinator):
             return
         if command['command_type'] == 'speech.listen' and payload['status'] == 'failed' and (payload.get('error') or {}).get('code') == 'NO_SPEECH' and self.listen_failures < 2:
             self.listen_failures += 1
-            self.say('没有收到回答，请在提示后再说一次。', 'feedback', 'listen')
+            self.say('咦，我还没收到回答。请在提示后再说一次。', 'feedback', 'listen')
             return
         self._pause_reason = dict(reason='TASK_FAILED', module=command['target'], command_id=command['command_id'], command_type=command['command_type'], code=(payload.get('error') or {}).get('code') if (payload.get('error') or {}).get('code') in ('NO_FACE','NO_TARGET','EXECUTOR_STATE_UNKNOWN','NO_CARD','NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','CANCELLED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
         try:

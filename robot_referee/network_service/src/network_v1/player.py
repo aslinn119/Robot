@@ -45,7 +45,7 @@ class GameCoordinator(Coordinator):
         self.state.update(mode=body['mode'])
         if body['mode'] == 'player_hides':
             self.state['phase'] = 'waiting_strategy'
-            self.say('请藏好卡牌，不要让我看到牌面。现在开始猜牌。', 'prompt', 'strategy')
+            self.say('猜牌小侦探上线！请藏好卡牌，先别让我看到牌面。', 'prompt', 'strategy')
         else:
             self.state['phase'] = 'registration_capture'
             self.capture('registration')
@@ -126,7 +126,7 @@ class GameCoordinator(Coordinator):
                 self.secret = c['value']
                 self.candidate = None
                 self.state.update(pending=None, phase='waiting_question')
-                self.say('我已经记住卡牌，请收好牌，现在可以提问。', 'prompt', 'listen')
+                self.say('记住啦，秘密装进小脑袋了！请收好牌，轮到你提问。', 'prompt', 'listen')
         elif kind == 'strategy.decide':
             self.guess_result(r)
         elif kind == 'speech.listen':
@@ -156,7 +156,7 @@ class GameCoordinator(Coordinator):
         else:
             self.pending('reveal', number=r['value'])
             self.state['phase'] = 'reveal_confirm'
-            self.say('揭牌数字是%s，请确认或取消重新采集。' % r['value'], 'confirmation', 'listen')
+            self.say('当当，识别到的数字是%s！请说确认；拿错牌就说取消，重新出示原牌。' % r['value'], 'confirmation', 'listen')
 
     def pending(self, kind, number=None, answer=None):
         self.state['pending'] = dict(pending_id=uid(), pending_version=1, kind=kind, comparison=None, number=number, answer=answer)
@@ -170,7 +170,9 @@ class GameCoordinator(Coordinator):
                 raise ProtocolError(409, 'INVALID_STRATEGY')
             self.state['locked_question'] = dict(question_id=uid(), comparison=r['comparison'], number=r['number'])
             self.state['phase'] = 'waiting_answer'
-            text = '数字%s%s吗？' % ({'gt':'大于','lt':'小于','eq':'等于'}[r['comparison']],r['number'])
+            leads=('我再探探路，','接着过招，','换个角度问你，')
+            lead='第一问来啦，' if not self.state['history'] else leads[(len(self.state['history'])-1) % len(leads)]
+            text = lead + '数字%s%s吗？' % ({'gt':'大于','lt':'小于','eq':'等于'}[r['comparison']],r['number'])
             self.last_answer = dict(text=text)
             self.say(text, 'question', 'listen')
         elif r['decision'] == 'final_submit':
@@ -179,7 +181,7 @@ class GameCoordinator(Coordinator):
                 raise ProtocolError(409, 'INVALID_STRATEGY')
             self.pending('final_submit', number=r['number'])
             self.state['phase'] = 'waiting_final_confirm'
-            self.say('我最终猜测是%s。请先将卡牌正面的识别标记完整朝向摄像头，摆好并保持不动，再说确认，我就开始识牌。' % r['number'], 'confirmation', 'listen')
+            self.say('我要交卷啦，最终猜测是%s。请把原牌标记完整朝向摄像头，放稳后说确认。' % r['number'], 'confirmation', 'listen')
         else:
             raise ProtocolError(400, 'BAD_RESULT')
 
@@ -196,9 +198,9 @@ class GameCoordinator(Coordinator):
             if r['reason'] not in ('ambiguous','unsupported') or any(r[k] is not None for k in ('comparison','number','answer')):
                 raise ProtocolError(400,'BAD_RESULT')
             if self.state['paused']:
-                text = '当前对局已暂停。' + ('请把卡牌正面的识别标记完整朝向摄像头并保持不动，然后说恢复，或在工作台点击恢复对局。说是或不是不会恢复。' if self.state.get('resume_phase') == 'reveal_capture' else '请说恢复、退出或帮助，或使用工作台操作。')
+                text = '当前对局已暂停。' + ('请把卡牌正面的识别标记完整朝向摄像头并保持不动，然后在工作台点击恢复对局。说是或不是不会恢复。' if self.state.get('resume_phase') == 'reveal_capture' else '请在工作台恢复或结束；暂停期间不会继续收音。')
             else:
-                text = '请重说本次操作。'
+                text = '哎呀，这句没接稳。请按刚才的提示再说一次。'
             self.say(text,'feedback','listen')
             return
         if intent not in window['allowed_intents'] or r['comparison'] is not None or r['number'] is not None or r['reason'] is not None or (type(r['answer']) is not bool if intent in ('answer','correct_answer') else r['answer'] is not None):
@@ -207,14 +209,14 @@ class GameCoordinator(Coordinator):
         if intent in ('pause','resume'):
             self.control(intent)
         elif intent == 'help':
-            text = '当前已暂停，请说恢复或退出；揭牌前请将卡牌标记朝向摄像头并保持不动。' if s['paused'] else '问题播完后直接回答是或不是；更正上一题时请明确说上一题。'
+            text = '咱们先歇一拍。请在工作台恢复或结束；揭牌前请将原牌标记朝向摄像头并保持不动。' if s['paused'] else '问题播完后直接回答是或不是；更正上一题时请明确说上一题。'
             self.say(text,'feedback','listen')
         elif intent == 'repeat_last':
             self.say(self.last_answer['text'] if self.last_answer else '请继续。','feedback','listen')
         elif intent == 'exit':
             self.exit_context = dict(pending=copy.deepcopy(s['pending']), phase=s['phase'])
             self.pending('exit')
-            self.say('确认退出本局吗？','confirmation','listen')
+            self.say('这局先收工吗？请说确认或取消。','confirmation','listen')
         elif intent == 'answer':
             if s['phase'] != 'waiting_answer' or s['pending'] or not s['locked_question']:
                 raise ProtocolError(409, 'INVALID_PHASE')
@@ -241,7 +243,7 @@ class GameCoordinator(Coordinator):
             s['pending'] = None
             s['locked_question'] = None
             s['phase'] = 'waiting_strategy'
-            self.say('已更正上一题，重新计算下一问。', 'feedback', 'strategy')
+            self.say('收到，上一题改好啦！我重新琢磨下一问。', 'feedback', 'strategy')
         elif intent == 'cancel':
             p = s['pending']
             s['pending'] = None
@@ -249,13 +251,13 @@ class GameCoordinator(Coordinator):
                 self.capture('reveal')
             elif p['kind'] == 'answer':
                 s['phase'] = 'waiting_answer'
-                self.say('已取消回答，请重新回答。','feedback','listen')
+                self.say('收到，这个回答先作废，请重新回答。','feedback','listen')
             elif p['kind'] == 'exit':
                 context = self.exit_context
                 self.exit_context = None
                 if context:
                     s.update(pending=context['pending'],phase=context['phase'])
-                self.say('已取消退出，请继续。','feedback','listen')
+                self.say('不收工啦，咱们继续过招！','feedback','listen')
             else:
                 self.strategy()
         elif intent == 'confirm':

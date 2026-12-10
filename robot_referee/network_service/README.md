@@ -1,3 +1,5 @@
+> 2026-12-10：C 台词改为轻松俏皮风格，保留精确是/不是、确认词和动作时序。见 [PLAYFUL_DIALOGUE.md](docs/PLAYFUL_DIALOGUE.md)。需协调重启 C 加载。
+
 > 2026-12-10：C 已支持可选 look_at_person/search_card、搜牌阶段约束及 B 可选坐标。新功能默认关闭，需 D 实现能力与 settled 回执后协同启用。见 [VISUAL_ATTENTION_C.md](docs/VISUAL_ATTENTION_C.md)。
 
 > 2026-12-10：修正暂停后自动开 A 收音的设计，暂停期间由工作台恢复/结束，并直接显示最初暂停原因。见 [PAUSE_QUIET.md](docs/PAUSE_QUIET.md)。需协调重启 C 生效。

@@ -55,7 +55,7 @@ class Coordinator(Transport):
             self.lie_used = False
             self.last_answer = None
             self.state = dict(protocol_version='1.0', game_id=uid(), mode='robot_hides', runtime_mode=body['runtime_mode'], phase='waiting_question', paused=False, resume_phase=None, input_epoch=0, remaining_questions=7, history=[], pending=None, locked_question=None, final_submission=None, result=None, started_at=datetime.now().astimezone().isoformat(), ended_at=None)
-            self.say('请提问。最多七次提问，最后提交一个数字。', 'prompt', 'listen')
+            self.say('脑力对决开始啦！你有七次提问机会，最后提交一个数字。', 'prompt', 'listen')
             response = {'state': self.public()}
             self.creates[key] = (copy.deepcopy(body), copy.deepcopy(response))
             return response, False
@@ -156,7 +156,7 @@ class Coordinator(Transport):
             if s['phase'] == 'waiting_strategy':
                 self.strategy()
             else:
-                self.say('已恢复，请继续。', 'feedback', 'listen')
+                self.say('回来啦，接着过招！请按当前提示继续。', 'feedback', 'listen')
         else:
             self.finish('exited', 'USER_EXIT', None)
 
@@ -185,7 +185,7 @@ class Coordinator(Transport):
         if intent == 'unsupported':
             if r['reason'] not in ('ambiguous','unsupported') or any(r[k] is not None for k in ('comparison','number','answer')):
                 raise ProtocolError(400, 'BAD_RESULT')
-            self.say('没有听清有效操作，请重说。', 'feedback', 'listen')
+            self.say('哎呀，这句没接稳。请按刚才的提示再说一次。', 'feedback', 'listen')
             return
         if intent not in window['allowed_intents']:
             raise ProtocolError(409, 'INVALID_INTENT')
@@ -195,10 +195,10 @@ class Coordinator(Transport):
             self.control(intent)
             return
         if intent == 'help':
-            self.say('可以问大于、小于或等于某个数字，或最终提交。', 'feedback', 'listen')
+            self.say('来过招吧！可以问大于、小于、等于某个数字，或说最终提交。', 'feedback', 'listen')
             return
         if intent == 'repeat_last':
-            self.say(self.last_answer['text'] if self.last_answer else '还没有回答记录。', 'feedback', 'listen')
+            self.say(self.last_answer['text'] if self.last_answer else '小本本还是空的，先来一道问题吧。', 'feedback', 'listen')
             return
         s = self.state
         if intent in ('question','final_submit','exit'):
@@ -209,11 +209,11 @@ class Coordinator(Transport):
             s['pending'] = dict(pending_id=uid(), pending_version=1, kind=intent, comparison=r['comparison'] if intent == 'question' else None, number=r['number'] if intent != 'exit' else None, answer=None)
             s['phase'] = 'waiting_question_confirm' if intent == 'question' else 'waiting_final_confirm'
             text = ('问题：数字%s%s。' % ({'gt':'大于','lt':'小于','eq':'等于'}[r['comparison']], r['number'])) if intent == 'question' else ('最终提交数字%s。' % r['number'] if intent == 'final_submit' else '结束当前对局。')
-            self.say(text + '请确认，或取消。', 'confirmation', 'listen')
+            self.say(text + '请说确认，或说取消。', 'confirmation', 'listen')
         elif intent == 'cancel':
             s['pending'] = None
             s['phase'] = 'waiting_question'
-            self.say('已取消，不扣次数。', 'feedback', 'listen')
+            self.say('收到，刚才那步作废，不扣次数。', 'feedback', 'listen')
         elif intent == 'confirm':
             p = s['pending']
             if not p:
@@ -260,4 +260,4 @@ class Coordinator(Transport):
             if q['answer'] != truth:
                 rounds.append(i)
         s.update(phase='finished', paused=False, resume_phase=None, pending=None, locked_question=None, ended_at=datetime.now().astimezone().isoformat(), result=dict(outcome=outcome, reason_code=reason, revealed_number=number, lie_count=len(rounds) if number is not None else None, lie_rounds=rounds if number is not None else []))
-        self.say('本局结束。', 'result')
+        self.say('这一局收官啦！准备好再来一场脑力对决吧。', 'result')
