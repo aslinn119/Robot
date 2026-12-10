@@ -11,7 +11,12 @@ from .team_agent import MotionUncertain, RefereeError, failure, log, result
 ACTION_SPECS = {'nod': ('nod', 'spoken_answer'), 'shake': ('shake', 'spoken_answer'),
                 'look_at_cards': ('look_at_cards', 'observe'),
                 'reset_pose': ('center', 'recovery'), 'celebrate': ('celebrate', 'result'),
-                'bow': ('lose', 'result'), 'think': ('think', 'thinking')}
+                'bow': ('lose', 'result'), 'think': ('think', 'thinking'),
+                'look_at_person': ('look_at_person', 'thinking'),
+                'search_card': ('search_card', 'card_search')}
+
+# 视觉注视类动作：成功回执必须带 settled=true，失败 error 带 settled（C 的 VISUAL_ATTENTION §4）。
+GAZE_ACTIONS = ('look_at_person', 'search_card')
 
 
 class MotionHandler:
@@ -43,8 +48,8 @@ class MotionHandler:
                 or (public['paused'] and action != 'reset_pose')
                 or (public['phase'] == 'finished' and reason not in ('result', 'recovery'))
                 or (reason == 'result' and not matches_result(public, action))
-                or (action == 'think' and (public['mode'], public['phase']) != ('player_hides', 'waiting_answer'))
-                or (action == 'look_at_cards' and not permits_card_view(public))
+                or (action in ('think', 'look_at_person') and (public['mode'], public['phase']) != ('player_hides', 'waiting_answer'))
+                or (action in ('look_at_cards', 'search_card') and not permits_card_view(public))
                 or state['cancel_requested'] or state['status'] != 'running'):
             return failure('CANCELLED', '本局或本轮动作已失效', 'cancelled')
         if public['runtime_mode'] != self.mode:
@@ -71,6 +76,9 @@ class MotionHandler:
                 outcome = self.run_head('center', path, deadline)
                 if outcome['status'] != 'success':
                     raise MotionUncertain('ACTION_FAILED: think pose not restored')
+        elif action in GAZE_ACTIONS:
+            outcome = self.run_action(self.script.with_name('gaze_action.py'), name,
+                                      ['--max-seconds', str(remaining)], path, deadline)
         elif reason == 'result' and self.result_style == 'full-body':
             gesture = 'win_fast' if action == 'celebrate' else name
             outcome = self.run_action(self.script.with_name('game_gesture.py'), gesture,
@@ -78,7 +86,10 @@ class MotionHandler:
         else:
             outcome = self.run_head(name, path, deadline)
         if outcome['status'] == 'success':
-            return result(dict(action=action, executed=True))
+            value = dict(action=action, executed=True)
+            if action in GAZE_ACTIONS:
+                value['settled'] = True
+            return result(value)
         return outcome
 
     def run_head(self, action, path, deadline):
@@ -121,9 +132,16 @@ class MotionHandler:
         records = self.read_feedback(output)
         last = records[-1] if records else {}
         if process.returncode == 0 and last.get('status') == 'controller_completed' and last.get('action') == action:
-            return result(dict(action=action, executed=True))
+            value = dict(action=action, executed=True)
+            if action in GAZE_ACTIONS:
+                value['settled'] = last.get('settled', True)
+            return result(value)
         if last.get('status') == 'failed' and not any(row.get('status') == 'started' for row in records):
             return failure('ACTION_FAILED', '动作开始前检查未通过，详见 D 终端反馈')
+        if action in GAZE_ACTIONS and last.get('status') == 'failed':
+            # 视觉动作失败：回执带 code/settled（NO_FACE / NO_TARGET / CAPABILITY_UNAVAILABLE / EXECUTOR_STATE_UNKNOWN）
+            return failure(last.get('code') or 'ACTION_FAILED', last.get('message') or '视觉动作失败',
+                           settled=last.get('settled', False))
         raise MotionUncertain('ACTION_FAILED: controller completion unavailable')
 
     def check_cancellation(self, path, deadline):

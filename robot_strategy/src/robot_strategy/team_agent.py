@@ -24,8 +24,11 @@ def result(value):
     return dict(status='success', result=value, error=None)
 
 
-def failure(code, message, status='failed'):
-    return dict(status=status, result=None, error=dict(code=code, message=message))
+def failure(code, message, status='failed', settled=None):
+    error = dict(code=code, message=message)
+    if settled is not None:
+        error['settled'] = settled
+    return dict(status=status, result=None, error=error)
 
 
 class RefereeError(RuntimeError):
@@ -154,9 +157,14 @@ class DAgent:
         with self.lock:
             active = sorted(self.active)
             status = 'unknown' if self.unknown_motion else 'busy' if active else 'ready'
+        capabilities = [COMMAND_TYPES[lane] for lane in self.lanes]
+        if self.motion is not None:
+            # 视觉注视/搜牌（C 的 VISUAL_ATTENTION 约定）：显式声明能力，
+            # C 才会发 look_at_person / search_card；未声明时保持原 think / 静态识牌。
+            capabilities += ['motion.look_at_person', 'motion.search_card']
         self.client.event('module.heartbeat', dict(
             instance_id=self.client.instance_id, module_status=status, active_command_ids=active,
-            capabilities=[COMMAND_TYPES[lane] for lane in self.lanes], runtime_mode=self.mode,
+            capabilities=capabilities, runtime_mode=self.mode,
         ))
 
     def run(self):
