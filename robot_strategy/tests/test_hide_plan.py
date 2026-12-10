@@ -27,7 +27,7 @@ class HidePlanTest(unittest.TestCase):
             if plan["lie_turn"]:
                 answer = suggest_answer(plan, "g", plan["lie_turn"], 3, "eq", 3, lie_used=True)
                 self.assertEqual(answer, {"answer": True, "uses_lie": False})
-        self.assertEqual(turns, set(range(8)))
+        self.assertEqual(turns, set(range(1, 8)))
 
     def test_start_and_invalid_requests(self):
         plan = make_plan("g", rng=random.Random(42))

@@ -19,8 +19,10 @@ def make_plan(game_id, *, decision_seed=None, all_truthful=False, rng=None):
             raise ValueError("decision_seed 须为整数，且不能同时提供 rng")
         rng = random.Random(decision_seed)
     source = random if rng is None else rng
+    # lie_turn 必须在 1～7（question_no 的范围），0 是 all_truthful 的保留值；
+    # 原来 randint(0, 7) 有 1/8 概率取到 0，导致该局从不撒谎（question_no 从 1 起，永远 !=0）。
     return {"game_id": game_id,
-            "lie_turn": 0 if all_truthful else source.randint(0, 7)}
+            "lie_turn": 0 if all_truthful else source.randint(1, 7)}
 
 
 def suggest_answer(plan, game_id, question_no, secret, kind, number, *, lie_used=False):
