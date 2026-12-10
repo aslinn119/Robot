@@ -85,6 +85,7 @@
     "tools/start_referee.py": "932ac9220be60db36467f90c40ee0bcbadbfbd5e165591889df5940af8249955",
     "tests/test_startup.py": "c4e431fc0a8fef1c156d686e11f8d63d87f2450c2eea49ac7089170e220ef6c2",
     "docs/UNIFIED_STARTUP.md": "953971ebe4e3644d106c78320d105bfc11bd39744c7a56d17497eb7b73359a6e",
-    "docs/patches/start_c_unified.patch": "27518d15d1ba43574c549d934ae2065f21a554976da257989007a3794ec0d5ea"
+    "docs/patches/start_c_unified.patch": "27518d15d1ba43574c549d934ae2065f21a554976da257989007a3794ec0d5ea",
+    ".gitattributes": "1d5d71dcc6ccd28ab46a335349ecc74742ca4b81f4fcad212f8d134f70f1f13e"
   }
 }
