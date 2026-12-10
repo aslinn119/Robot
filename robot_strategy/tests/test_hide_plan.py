@@ -7,7 +7,7 @@ from robot_strategy.hide_plan import make_plan, suggest_answer
 
 class HidePlanTest(unittest.TestCase):
     def test_every_plan_on_repeated_question(self):
-        for lie_turn in [None] + list(range(8)):
+        for lie_turn in [None] + list(range(5)):
             plan = {"game_id": "g", "lie_turn": lie_turn}
             for turn in range(1, 8):
                 for kind, number, truth in [("eq", 7, True), ("gt", 7, False),
@@ -27,11 +27,11 @@ class HidePlanTest(unittest.TestCase):
             if plan["lie_turn"]:
                 answer = suggest_answer(plan, "g", plan["lie_turn"], 3, "eq", 3, lie_used=True)
                 self.assertEqual(answer, {"answer": True, "uses_lie": False})
-        self.assertEqual(turns, set(range(1, 8)))
+        self.assertEqual(turns, set(range(0, 5)))
 
     def test_start_and_invalid_requests(self):
         plan = make_plan("g", rng=random.Random(42))
-        self.assertIn(plan["lie_turn"], range(1, 8))
+        self.assertIn(plan["lie_turn"], range(0, 5))
         self.assertEqual(make_plan("g", all_truthful=True)["lie_turn"], 0)
         for game, turn, kind in [("old", 1, "eq"), ("g", 0, "eq"),
                                  ("g", 8, "eq"), ("g", True, "eq"), ("g", 1, "submit")]:

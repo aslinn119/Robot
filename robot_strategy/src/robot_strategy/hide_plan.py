@@ -3,6 +3,11 @@ import random
 
 from .strategy import answer_suggestion
 
+# 开局撒谎的概率（0.5 = 一半局撒谎、一半局全程诚实）
+LIE_PROBABILITY = 0.5
+# 撒谎轮次上限：撒谎只能落在第 1～LIE_TURN_MAX 问（靠前，确保玩家大概率问得到）
+LIE_TURN_MAX = 4
+
 
 def _check_game(game_id):
     if not isinstance(game_id, str) or not game_id.strip():
@@ -19,10 +24,12 @@ def make_plan(game_id, *, decision_seed=None, all_truthful=False, rng=None):
             raise ValueError("decision_seed 须为整数，且不能同时提供 rng")
         rng = random.Random(decision_seed)
     source = random if rng is None else rng
-    # lie_turn 必须在 1～7（question_no 的范围），0 是 all_truthful 的保留值；
-    # 原来 randint(0, 7) 有 1/8 概率取到 0，导致该局从不撒谎（question_no 从 1 起，永远 !=0）。
-    return {"game_id": game_id,
-            "lie_turn": 0 if all_truthful else source.randint(1, 7)}
+    # 开局随机决定本局是否撒谎：约 LIE_PROBABILITY 概率撒谎一次，其余全程诚实。
+    # 撒谎轮次靠前（1～LIE_TURN_MAX），避免落到玩家可能问不到的后几问。
+    lie_turn = 0
+    if not all_truthful and source.random() < LIE_PROBABILITY:
+        lie_turn = source.randint(1, LIE_TURN_MAX)
+    return {"game_id": game_id, "lie_turn": lie_turn}
 
 
 def suggest_answer(plan, game_id, question_no, secret, kind, number, *, lie_used=False):
@@ -35,7 +42,7 @@ def suggest_answer(plan, game_id, question_no, secret, kind, number, *, lie_used
     if type(question_no) is not int or not 1 <= question_no <= 7:
         raise ValueError("question_no must be an integer from 1 to 7")
     turn = plan["lie_turn"]
-    if turn is not None and (type(turn) is not int or not 0 <= turn <= 7):
+    if turn is not None and (type(turn) is not int or not 0 <= turn <= LIE_TURN_MAX):
         raise ValueError("invalid lie_turn")
     if type(lie_used) is not bool:
         raise ValueError("lie_used 须为布尔值")
