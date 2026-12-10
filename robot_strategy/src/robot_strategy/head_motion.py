@@ -20,8 +20,8 @@ def segments(action, start, amplitude, seconds, hz=50, *, lively=False, card_tar
     max_amplitude = 20 if action == 'shake' else 15
     if not math.isfinite(amplitude) or not 0 < amplitude <= max_amplitude:
         raise ValueError('幅度超出本动作的试验范围')
-    if not math.isfinite(seconds) or not 1 <= seconds <= 5 or hz != 50:
-        raise ValueError('每段 1～5 秒，固定 50 Hz')
+    if not math.isfinite(seconds) or not 0.5 <= seconds <= 5 or hz != 50:
+        raise ValueError('每段 0.5～5 秒，固定 50 Hz')
     start = tuple(start)
     yaw, pitch = start
     if action == 'center':

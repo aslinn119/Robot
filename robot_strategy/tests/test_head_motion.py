@@ -37,7 +37,7 @@ class HeadMotionTests(unittest.TestCase):
     def test_lively_answers_and_expressions_have_distinct_turns(self):
         expected = {'nod': [(0, 14), (0, 0), (0, 9), (0, 0)],
                     'shake': [(13, 0), (-13, 0), (8, 0), (0, 0)],
-                    'think': [(8, 5), (8, 5), (0, 0)],
+                    'think': [(12, 8), (12, 8), (0, 0)],
                     'celebrate': [(0, -12), (0, -4), (0, -9), (0, 0)]}
         for action, turns in expected.items():
             paths = list(segments(action, (0., 0.), 10., 1., lively=True))

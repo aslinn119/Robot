@@ -126,17 +126,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=HEAD_ACTIONS)
     parser.add_argument('--amplitude', type=float, default=None,
-                        help='点头默认 10 度；摇头默认左右各 12 度')
+                        help='点头默认 15 度；摇头默认左右各 20 度')
     # 暂定测试值：正式交互须与 A 按台词和播报开始/结束反馈协调。
-    parser.add_argument('--seconds', type=float, default=1.,
-                        help='普通动作每段暂定 1 秒，后续须与语言协调；回正另行限速')
+    parser.add_argument('--seconds', type=float, default=0.7,
+                        help='普通动作每段 0.7 秒（更快更明显），后续须与语言协调；回正另行限速')
     parser.add_argument('--lively', action='store_true', help='点头、摇头使用待实机对照的短节拍')
     parser.add_argument('--card-target', nargs=2, type=float, metavar=('YAW', 'PITCH'),
                         help='看牌动作的绝对目标角，需现场标定')
     parser.add_argument('--run', action='store_true')
     args = parser.parse_args()
     if args.amplitude is None:
-        args.amplitude = 12. if args.action == 'shake' else 10.
+        args.amplitude = 20. if args.action == 'shake' else 15.
     try:
         if args.run:
             result = execute(args)
