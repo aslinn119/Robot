@@ -32,21 +32,34 @@ ARM_GESTURES = {'greet': ('anthropomorphic_speech', 2500), 'win_open': ('伸展�
 # ID13/16 是左右肩侧举轴这一判断来自两条线索：举手.py 的关键关节是 ID13 且关键角为 -150°，
 # 与教材"右肩负方向为向上"一致；左臂对称取 ID16。**上机第一步必须先做小角度核对（--raise-deg 20）。**
 CHEER_ARM_IDS = (13, 14, 15, 16, 17, 18)
-# 2026-12-10 重新分析（见 docs/records/2026-12-10_D_cheer_root_cause.md）：
-# 左右肩 AngleAlpha(12.8)/WalkJointDirection(1)/硬件限位[60,4035] 均对称，前抬幅度理论上对称；
-# 复用厂家 举手.py 右臂举高关键帧（肩-150、肘-70），对称生成左臂（肩+150、肘+70）。
-# 旧的"右-145/左+131 视觉齐平"依据不足（未排除零点偏移/观察误差），改为对称 ±150 待实机复核。
-# 起止都用 BodyHub 的 standPos（0,-75,-10 / 0,75,10），保证不依赖上一次动作的残留姿态。
-CHEER_STAND = [0.0] * 12 + [0.0, -75.0, -10.0, 0.0, 75.0, 10.0] + [0.0, 0.0, 0.0, 0.0]
-CHEER_UP = list(CHEER_STAND)
-CHEER_UP[12:18] = [-150.0, -70.0, -10.0, 150.0, 70.0, 10.0]
+# 回正腿部（实机读取 12-10：膝盖屈 34.5°，自然站姿）与站直腿部（膝盖伸直）。
+# 关节顺序 ID1-12：ID3 右髋/ID4 右膝/ID5 右踝、ID9 左髋/ID10 左膝/ID11 左踝。
+# 屈膝 50°（比回正 34.5° 稍深，不深蹲）；厂商限速 0.2°/ms 下 50° 不超限，能与举手尽量同步。
+RELAX_LEGS = [0.0, -2.6, 28.0, -50.0, -22.0, -2.6, 0.0, 2.6, -28.0, 50.0, 22.0, 2.6]
+STAND_LEGS = [0.0] * 12
+# 起止用回正的屈膝姿态（不是伸直）；举臂帧膝盖伸直，靠膝盖屈伸制造"一跳一跳"。
+CHEER_STAND = list(RELAX_LEGS) + [0.0, -75.0, -10.0, 0.0, 75.0, 10.0] + [0.0, 0.0, 0.0, 0.0]
+# 肩对称 ±135（而非 ±150）：实机 offset.yaml 右肩 servoOffset=-190、左肩 +85 不对称，
+# 且 bodyhub 先 limit 再加 offset，±150 加 offset 后编码器为 -62/4053，超 [0,4095] 回绕导致反向。
+# 安全前抬上限：右肩 -140.5、左肩 +148.6，对称取 ±135 留余量。肘 -70/+70、腕 -10/+10 均在安全范围。
+CHEER_UP = list(STAND_LEGS) + [-135.0, -70.0, -10.0, 135.0, 70.0, 10.0] + [0.0, 0.0, 0.0, 0.0]
 
 
-def cheer_frames(up_ms=2200, hold_ms=800, down_ms=1500):
-    """standPos → 双手向前上举 → standPos 的三帧序列（交给厂商轨迹引擎插值）。"""
-    return [(list(CHEER_STAND), up_ms, 0),
-            (list(CHEER_UP), up_ms, hold_ms),
-            (list(CHEER_STAND), down_ms, 0)]
+def cheer_frames(up_ms=1050, hold_ms=300, down_ms=800):
+    """欢呼节奏：先屈膝(腿先动) → 举手站直(跳起) → 屈膝回落 → 再跳 → 屈膝放下。腿先动、手跟上。
+    up_ms=1050 让举手 135° 峰值速度 0.193°/ms 低于厂商限速 0.2°/ms，与膝盖同步到位、不被减速。"""
+    arms_stand = CHEER_STAND[12:18]
+    arms_up = CHEER_UP[12:18]
+    head = [0.0, 0.0, 0.0, 0.0]
+    squat = list(RELAX_LEGS) + list(arms_stand) + head        # 屈膝 50°（先动腿）
+    jump = list(STAND_LEGS) + list(arms_up) + head            # 站直 + 举臂（跳起）
+    relax_up = list(RELAX_LEGS) + list(arms_up) + head        # 屈膝 + 手仍举
+    relax = list(RELAX_LEGS) + list(arms_stand) + head        # 屈膝 + 手放下
+    return [(squat, 400, 0),          # 先动腿：屈膝 50°
+            (jump, up_ms, hold_ms),    # 第 1 跳：举手的同时站直
+            (relax_up, 500, 100),      # 屈膝，手仍举
+            (jump, 600, 200),          # 第 2 跳：举手的同时站直
+            (relax, down_ms, 0)]       # 屈膝回正 + 手放下
 CHEER_ELBOW_IDS = (15, 18)
 CHEER_MAX_DEG = 120.
 
