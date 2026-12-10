@@ -181,7 +181,7 @@ async function mutation(action) {
   } else {
     if (!activeId || state.phase === 'finished') return;
     const caption = {pause:state.resume_requested ? '取消等待恢复' : '暂停对局',resume:'恢复对局',exit:'结束本局'}[action];
-    if (!await confirmAction(caption,action === 'exit' ? '结束当前对局，不将尚未完成的游戏判为正常胜负。' : action === 'resume' ? '请求结束暂停收音并等待真实任务终态；收尾后执行这次恢复。状态未知时仍需核对，可用“保持暂停”撤销等待。' : state.resume_requested ? '撤销尚未完成的恢复请求，保持对局暂停。' : '取消当前输入窗口并请求执行器停止；不能停止的播报可能继续完成。')) return;
+    if (!await confirmAction(caption,action === 'exit' ? '结束当前对局，不将尚未完成的游戏判为正常胜负。' : action === 'resume' ? '等待当前任务结束后恢复对局；状态未知时仍需处理。可用“保持暂停”取消等待。' : state.resume_requested ? '撤销尚未完成的恢复请求，保持对局暂停。' : '取消当前输入窗口并请求执行器停止；不能停止的播报可能继续完成。')) return;
     if (!await refresh() || serverId !== originalServer || state?.game_id !== activeId || state?.input_epoch !== originalEpoch || state?.phase === 'finished') { notice('确认期间对局已变化，请重新核对。','warning'); return; }
     await sendAttempt({id,action,gameId:state.game_id,epoch:state.input_epoch,path:'/api/v1/events',body:JSON.stringify(controlEvent(action,state,id)),headers:{},serverId});
   }

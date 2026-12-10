@@ -28,7 +28,7 @@ const paused={game_id:'g',input_epoch:2,phase:'paused',paused:true,runtime_mode:
 const readyOperator=()=>({robot_enabled:true,blocking_tasks:[],modules:{A:{instance_id:'a',module_status:'ready',runtime_mode:'robot',capabilities:['speech.say','speech.listen'],active_command_ids:[]},B:{instance_id:'b',module_status:'ready',runtime_mode:'robot',capabilities:['vision.capture','registration.confirm'],active_command_ids:[]},D:{instance_id:'d',module_status:'ready',runtime_mode:'mock',capabilities:['strategy.decide'],active_command_ids:[]}}});
 test('ready robot modules including pure mock strategy permit explicit recovery',()=>{
  const d=recoveryDiagnostics(paused,readyOperator(),{modules:{A:'ready',B:'ready',D:'ready'}});
- assert.equal(d.blocked,false);assert.match(d.summary,/不会自动恢复/);
+ assert.equal(d.blocked,false);assert.match(d.summary,/可重试恢复/);
 });
 test('unknown executor stays a blocker even when heartbeat says ready',()=>{
  const o=readyOperator();o.blocking_tasks=[{target:'A',command_type:'speech.listen',command_id:'task-123',executor_state:'unknown',status:'expired'}];

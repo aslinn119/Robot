@@ -5,7 +5,7 @@ export const labels = {
   outcomes: {guesser_win:'猜牌方获胜', hider_win:'藏牌方获胜', invalid:'本局无效', exited:'已主动结束', interrupted:'对局中断'},
 };
 export const descriptions = {
-  idle:'选择玩法，在模块准备好后开始。', registration_capture:'卡牌正面朝机器人，玩家不要看牌面。', registration_confirm:'由 B 的私密界面确认识别结果，公开页面不显示牌值。', waiting_question:'机器人已记住卡牌，等待玩家提出问题。', waiting_question_confirm:'问题复述后需确认；确认前不消耗提问次数。', waiting_strategy:'D 仅提供策略建议，C 核验后才提交。', waiting_answer:'请直接回答“是”或“不是”；没听清时会提示重答。', waiting_answer_confirm:'回答等待确认，取消不扣次数。', waiting_final_confirm:'最终猜测等待确认，尚未结束对局。', reveal_capture:'最终猜测已锁定，现在把牌面展示给摄像头。', reveal_confirm:'确认公开揭牌结果后，裁判才能判定胜负。', paused:'暂停期间不新开收音。请在工作台查看最初原因，处理后恢复或结束。', finished:'可查看公开记录，或准备下一局。',
+  idle:'选择玩法，在模块准备好后开始。', registration_capture:'卡牌正面朝机器人，玩家不要看牌面。', registration_confirm:'由 B 的私密界面确认识别结果，公开页面不显示牌值。', waiting_question:'机器人已记住卡牌，等待玩家提出问题。', waiting_question_confirm:'问题复述后需确认；确认前不消耗提问次数。', waiting_strategy:'D 仅提供策略建议，C 核验后才提交。', waiting_answer:'请直接回答“是”或“不是”；没听清时会提示重答。', waiting_answer_confirm:'回答等待确认，取消不扣次数。', waiting_final_confirm:'最终猜测等待确认，尚未结束对局。', reveal_capture:'最终猜测已锁定，现在把牌面展示给摄像头。', reveal_confirm:'确认公开揭牌结果后，裁判才能判定胜负。', paused:'请处理暂停原因，再恢复或结束对局。', finished:'可查看公开记录，或准备下一局。',
 };
 export function questionText(q) {
   const operation = {gt:'大于',lt:'小于',eq:'等于'}[q?.comparison];
@@ -78,7 +78,7 @@ export function recoveryDiagnostics(state, operator, health, connected = true) {
   if (state.resume_wait_error) add(`上次等待恢复已停止：${errors[state.resume_wait_error] || state.resume_wait_error}`,'处理异常后重新点击恢复；当前仍保持暂停。');
   const blocked = items.some(i => i.blocking);
   return {visible:true, blocked, title:blocked ? '恢复前仍有条件待处理' : '当前未发现恢复阻塞项', items,
-    summary:state.resume_requested ? '已收到恢复请求，正在取消收音并等待任务真实结束及心跳就绪；完成后执行这次恢复。可点“保持暂停”撤销。' : blocked ? '点击恢复可请求收尾；状态未知时需核对处理后再恢复。' : '执行器记录已空闲。可点击“恢复对局”，服务端仍会再次核验；不会自动恢复。'};
+    summary:state.resume_requested ? '正在等待任务结束，随后恢复；可点“保持暂停”取消。' : blocked ? '点击恢复可请求收尾；状态未知时需核对处理后再恢复。' : '任务已结束。处理上述原因后，可重试恢复。'};
 }
 export function recoveryFailureVisible(failure, state, serverId) {
   return Boolean(failure && state?.paused && state.phase !== 'finished' && failure.gameId === state.game_id && failure.serverId === serverId && failure.epoch === state.input_epoch);
@@ -96,7 +96,7 @@ export function nextStep(state, operator, connected = true) {
   if (!connected) return {owner:'操作员',title:'服务连接中断，请先检查网络和裁判终端。'};
   if (!state) return {owner:'操作员',title:'选择玩法，查看开局自检后创建对局。'};
   if (state.pending?.kind === 'exit') return {owner:'玩家',title:'请确认退出，或说“取消”继续本局。'};
-  if (state.paused) return {owner:'操作员',title:state.resume_requested ? '正在收尾，完成后执行已请求的恢复；无需重复点击。' : '已暂停，不再新开收音。请查看最初暂停原因，处理后在工作台恢复或结束。'};
+  if (state.paused) return {owner:'操作员',title:state.resume_requested ? '正在收尾，完成后执行已请求的恢复；无需重复点击。' : '对局已暂停，请处理原因后恢复或结束。'};
   const tasks = (operator?.blocking_tasks || []).filter(t => t.game_id === state.game_id);
   if (state.phase === 'finished') return {owner:tasks.length ? '机器人 / D、A' : '操作员',title:tasks.length ? '本局已结束，等待动作与播报完成后再开新局。' : '本局已结束，可查看结果或开始下一局。'};
   if (tasks.some(t=>t.command_type==='speech.say')) return {owner:'A / 机器人',title:'机器人正在播报，请听完提示后再回答。'};

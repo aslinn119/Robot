@@ -56,7 +56,7 @@ class GameCoordinator(Coordinator):
     def command(self, kind, payload):
         if kind not in ('vision.capture', 'registration.confirm'):
             return super().command(kind, payload)
-        command = dict(protocol_version='1.0', command_id=uid(), game_id=self.state['game_id'], input_epoch=self.state['input_epoch'], target='B', command_type=kind, timeout_ms=30000 if kind == 'registration.confirm' else 20000, payload=payload)
+        command = dict(protocol_version='1.0', command_id=uid(), game_id=self.state['game_id'], input_epoch=self.state['input_epoch'], target='B', command_type=kind, timeout_ms=60000 if kind == 'registration.confirm' else 45000, payload=payload)
         self.enqueue(command)
         return command['command_id']
 
