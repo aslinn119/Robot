@@ -79,8 +79,8 @@ def guess_next(rules, history, game_id, *, legacy_decide=None):
     return dict(result, decision="question", comparison=kind, number=number)
 
 
-def decide_for_c(game_id, payload, *, legacy_decide=None):
-    """供未来 C 接入的纯适配。正式入口尚未调用。"""
+def decide_for_c(game_id, payload, *, legacy_decide=None, lie_policy=None):
+    """按 C 下发的快照计算建议。正式客户端传入本局冻结的说谎策略。"""
     if "rules" not in payload and "rule_hash" not in payload:
         if legacy_decide is None:
             raise StrategyError("旧合同需要原 D 策略")
@@ -99,8 +99,10 @@ def decide_for_c(game_id, payload, *, legacy_decide=None):
             raise StrategyError("剩余问数与历史不一致")
         return guess_next(rules, history, game_id, legacy_decide=legacy_decide)
     if payload["purpose"] == "answer_question" and rules.hider == "robot":
-        suggestion = _answer_for_c(rules, payload)
-        if rules == original_rules("robot_hides") and legacy_decide is not None:
+        from .lie_strategy import current_strategy
+        name = current_strategy() if lie_policy is None else lie_policy
+        suggestion = _answer_for_c(rules, payload, name)
+        if rules == original_rules("robot_hides") and legacy_decide is not None and name == "bounded_seeded":
             old = {key: payload[key] for key in (
                 "purpose", "mode", "max_lies", "secret", "question",
                 "question_ordinal", "history", "decision_seed",
@@ -111,7 +113,7 @@ def decide_for_c(game_id, payload, *, legacy_decide=None):
     raise StrategyError("策略目的与本局角色不一致")
 
 
-def _answer_for_c(rules, payload):
+def _answer_for_c(rules, payload, name):
     ordinal = payload.get("question_ordinal")
     secret = payload.get("secret")
     lies_used = payload.get("lies_used")
@@ -126,10 +128,10 @@ def _answer_for_c(rules, payload):
     if sum(truth(secret, row["comparison"], row["number"]) != row["answer"]
            for row in history) != lies_used:
         raise StrategyError("私有用谎计数与历史不一致")
-    # 机器人藏牌撒谎策略：由统一入口的 S3 选择器写入配置，真实决定本局行为；
-    # 未配置或不适用时回退到通用有界随机（与原 robot_lie_plan 等价）。
+    if type(payload.get("decision_seed")) is not int:
+        raise StrategyError("decision_seed 必须是整数")
     from . import lie_strategy
-    use_lie = lie_strategy.should_lie(rules, payload)
+    use_lie = lie_strategy.should_lie(rules, payload, name)
     truthful = truth(secret, question["comparison"], question["number"])
     return dict(decision="answer", comparison=None, number=None, answer=truthful != use_lie,
                 lie_applied=use_lie, candidates=[], certainty="not_final")

@@ -164,8 +164,12 @@ class GameCoordinator(Coordinator):
                 self.state.update(pending=None, phase='waiting_question')
                 text = '记住啦，秘密装进小脑袋了！请收好牌，轮到你提问。'
                 if 'rules' in self.state:
-                    text += '本局你最多提问%s次，我最多可以说%s次假话。' % (
-                        self.state['rules']['max_questions'], self.max_lies())
+                    max_questions = self.state['rules']['max_questions']
+                    if max_questions:
+                        text += '本局你最多提问%s次，我最多可以说%s次假话。' % (
+                            max_questions, self.max_lies())
+                    else:
+                        text = '记住啦，秘密装进小脑袋了！请收好牌，本局请直接说最终提交和你猜的数字。'
                 self.say(text, 'prompt', 'listen')
         elif kind == 'strategy.decide':
             self.guess_result(r)

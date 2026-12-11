@@ -557,6 +557,8 @@ class ManagedCoordinator(DurableCoordinator):
             return '回来啦，接着刚才这题：数字%s%s吗？请直接回答是或不是。' % ({'gt':'大于','lt':'小于','eq':'等于'}[question['comparison']], question['number'])
         if s['phase'] == 'waiting_question':
             if s['remaining_questions'] == 0:
+                if 'rules' in s:
+                    return '本局提问次数已用完，请提交你的最终猜测。'
                 return '七次问题问完啦，请提交你的最终猜测。'
             return '回来啦，轮到你提问！还剩%s次，直接说问题就好。' % s['remaining_questions']
         return super().resume_prompt()
@@ -568,13 +570,15 @@ class ManagedCoordinator(DurableCoordinator):
             self.state.update(resume_requested=False, resume_wait_error='EXECUTOR_NOT_IDLE')
             self.diagnostic('resume_wait_failed', code='EXECUTOR_NOT_IDLE')
             return
-        if self.state['runtime_mode'] == 'robot':
-            try:
+        try:
+            if self.state['runtime_mode'] == 'robot':
                 self.robot_requirements(allow_busy=True)
-            except ProtocolError as error:
-                self.state.update(resume_requested=False, resume_wait_error=error.code)
-                self.diagnostic('resume_wait_failed', code=error.code)
-                return
+            if 'rules' in self.state:
+                self.require_configured_strategy(allow_busy=True)
+        except ProtocolError as error:
+            self.state.update(resume_requested=False, resume_wait_error=error.code)
+            self.diagnostic('resume_wait_failed', code=error.code)
+            return
         if any(t['status'] in ('accepted','running') for t in self.tasks.values()):
             return
         if self.state['runtime_mode'] == 'robot' and any(m['status'] != 'ready' or m.get('active_command_ids') for m in self.modules.values()):

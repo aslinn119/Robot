@@ -8,8 +8,7 @@
   - S2：自适应（候选集合 + 有限深度期望胜率搜索，纯函数、无随机）。
   - bounded_seeded：通用有界随机（当前默认，等价原 `robot_lie_plan`）。
 
-策略名由外部（统一试玩入口的 S3 选择器）写入配置 JSON，路径经环境变量
-`ROBAN_STRATEGY_FILE` 指定；D 进程每次回答时读取（文件很小，本地试玩可忽略开销）。
+策略名由操作端写入配置 JSON，路径经环境变量 `ROBAN_STRATEGY_FILE` 指定。
 若配置缺失或不适用（非机器人藏牌 / 非一谎），回退到通用有界随机，不改 C、不影响判定。
 """
 from __future__ import annotations
@@ -19,7 +18,8 @@ import os
 import random
 from functools import lru_cache
 
-from .configured_rules import NUMBERS, truth, advance, candidates
+from .configured_rules import COMPARISONS, NUMBERS, truth, advance, candidates
+from .configured_strategy import robot_lie_plan
 
 VALID = ("S0", "S1", "S2", "S_first", "bounded_seeded")
 LIE_PROBABILITY = 7 / 8
@@ -29,12 +29,13 @@ EPS = 1e-9
 
 
 def current_strategy():
-    """读取当前策略名（每次回答时读文件，避免跨局缓存）。"""
+    """读取配置，缺失或结构错误时使用默认策略。"""
     path = os.environ.get("ROBAN_STRATEGY_FILE")
     if path:
         try:
-            with open(path, encoding="utf-8") as fh:
-                name = json.load(fh).get("strategy")
+            with open(path, encoding="utf-8-sig") as fh:
+                config = json.load(fh)
+            name = config.get("strategy") if isinstance(config, dict) else None
             if name in VALID:
                 return name
         except (OSError, ValueError):
@@ -51,6 +52,8 @@ def applicable(name, rules):
 
 def select_lie_plan(name, rules, seed):
     """plan 型策略（S0/S1/bounded_seeded）的撒谎轮次集合。"""
+    if name == "bounded_seeded":
+        return robot_lie_plan(rules, seed)
     rng = random.Random(seed)
     if name == "S0":
         turn = rng.randint(0, rules.max_questions)
@@ -61,19 +64,17 @@ def select_lie_plan(name, rules, seed):
             turn = rng.choices(range(1, top + 1), weights=LIE_TURN_WEIGHTS[:top])[0]
             return (turn,)
         return ()
-    # bounded_seeded：等价原 robot_lie_plan
-    if rules.max_questions == 7 and rules.max_lies == 1:
-        turn = rng.randint(0, 7)
-        return (turn,) if turn else ()
-    count = rng.randint(0, rules.max_lies)
-    return tuple(sorted(rng.sample(range(1, rules.max_questions + 1), count)))
+    raise ValueError("未知的固定说谎策略")
 
 
-def should_lie(rules, payload):
+def should_lie(rules, payload, name=None):
     """本问是否撒谎。payload 为 C 下发的 answer_question 任务参数。"""
-    name = current_strategy()
+    if name is None:
+        name = current_strategy()
     if not applicable(name, rules):
         name = "bounded_seeded"
+    if name == "S2" and (rules.max_questions < 7 or rules.question_types != COMPARISONS):
+        name = "S1"
     lies_used = payload.get("lies_used") or 0
     if lies_used >= rules.max_lies:
         return False

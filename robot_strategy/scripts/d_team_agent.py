@@ -10,7 +10,6 @@ sys.path.insert(0, str(SCRIPTS.parent / 'src'))
 
 from robot_strategy.team_agent import DAgent, RefereeClient, RefereeError, log
 from robot_strategy.team_motion import MotionHandler
-from robot_strategy.head_motion import segments
 
 
 def main():
@@ -19,6 +18,7 @@ def main():
     parser.add_argument('--mode', choices=('mock', 'robot'), default='mock')
     parser.add_argument('--strategy-only', action='store_true',
                         help='只在笔记本运行策略，支持 C 主线的无动作实机局')
+    parser.add_argument('--configured-rules', action='store_true', help='向候选 C 声明可配置猜牌能力')
     parser.add_argument('--check-only', action='store_true',
                         help='只读检查 C 版本和 D 通道权限，随后退出')
     parser.add_argument('--answer-style', choices=('standard', 'lively'), default='standard')
@@ -34,6 +34,10 @@ def main():
         parser.error('请设置 C 分配的 ROBAN_TOKEN_D')
     if args.card_target is not None:
         try:
+            from robot_strategy.head_motion import segments
+        except ImportError:
+            parser.error('当前动作资源缺少看牌轨迹接口，请使用已验证的动作版本')
+        try:
             list(segments('look_at_cards', (0., 0.), 10., 1., card_target=args.card_target))
         except ValueError as exc:
             parser.error(str(exc))
@@ -46,7 +50,7 @@ def main():
         motion = MotionHandler(client, args.mode, SCRIPTS / 'head_action.py',
                                lively=args.answer_style == 'lively', card_target=args.card_target,
                                result_style=args.result_style)
-    agent = DAgent(client, args.mode, motion)
+    agent = DAgent(client, args.mode, motion, enable_configurable_rules=args.configured_rules)
     try:
         if args.check_only:
             health = client.check(agent.lanes)

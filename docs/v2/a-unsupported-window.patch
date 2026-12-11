@@ -1,0 +1,30 @@
+diff --git a/robot_speech/src/robot_speech/speech_commands.py b/robot_speech/src/robot_speech/speech_commands.py
+--- a/robot_speech/src/robot_speech/speech_commands.py
++++ b/robot_speech/src/robot_speech/speech_commands.py
+@@ -207,14 +207,19 @@
+ 
+     if not parsed.accepted:
+         reason = _ambiguous_or_unsupported(parsed.reason)
++    else:
++        intent = _to_team_intent(parsed, allowed)
++        reason = "unsupported" if intent is None or intent not in allowed else None
++
++    if reason is not None:
++        # C 先核对窗口绑定，再处理无法解析或在当前窗口不支持的输入。
+         return listen_result(
+-            intent=INTENT_UNSUPPORTED, utterance=utterance, reason=reason
+-        )
+-
+-    intent = _to_team_intent(parsed, allowed)
+-    if intent is None or intent not in allowed:
+-        return listen_result(
+-            intent=INTENT_UNSUPPORTED, utterance=utterance, reason="unsupported"
++            intent=INTENT_UNSUPPORTED,
++            pending_id=_optional_str(payload.get("pending_id")),
++            pending_version=_optional_int(payload.get("pending_version")),
++            question_id=_optional_str(payload.get("question_id")),
++            utterance=utterance,
++            reason=reason,
+         )
+ 
+     if intent == INTENT_QUESTION:

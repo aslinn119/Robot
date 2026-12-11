@@ -3,10 +3,13 @@ import json
 import threading
 import time
 import uuid
+from functools import partial
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
+from .configured_strategy import CAPABILITY, decide_for_c
+from .lie_strategy import current_strategy
 from .strategy import opening_questions
 from .team_strategy import decide, replay_profile
 
@@ -102,14 +105,20 @@ class RefereeClient:
 
 
 class StrategyHandler:
-    def __init__(self, client):
+    def __init__(self, client, enable_configurable_rules=False):
         self.client = client
+        self.enable_configurable_rules = enable_configurable_rules
         self.game_id = None
         self.profile = None
+        self.lie_policy = None
 
     def __call__(self, command):
         game_id = command['game_id']
+        payload = command['payload']
         try:
+            configured = 'rules' in payload or 'rule_hash' in payload
+            if configured and not self.enable_configurable_rules:
+                return failure('CAPABILITY_UNAVAILABLE', '当前 D 未启用可配置猜牌')
             if game_id != self.game_id:
                 finished = []
                 summaries = self.client.request('/games?limit=20')['games']
@@ -117,7 +126,7 @@ class StrategyHandler:
                     if row['phase'] != 'finished' or row['game_id'] == game_id:
                         continue
                     game = self.client.request('/games/' + row['game_id'] + '/public')['state']
-                    if (game.get('result') or {}).get('outcome') not in ('guesser_win', 'hider_win'):
+                    if 'rules' in game or (game.get('result') or {}).get('outcome') not in ('guesser_win', 'hider_win'):
                         continue
                     if game['mode'] == 'player_hides' and game['history']:
                         first = game['history'][0]
@@ -125,9 +134,12 @@ class StrategyHandler:
                             continue
                     finished.append(game)
                 self.profile = replay_profile(finished)
+                # 首个本局策略任务固定配置。断线重连后的运行期配置由操作员保持一致。
+                self.lie_policy = current_strategy() if configured and payload.get('mode') == 'robot_hides' else None
                 self.game_id = game_id
             openings, style = self.profile
-            return result(decide(game_id, command['payload'], previous_openings=openings, style=style))
+            legacy = partial(decide, previous_openings=openings, style=style)
+            return result(decide_for_c(game_id, payload, legacy_decide=legacy, lie_policy=self.lie_policy))
         except (ValueError, KeyError, TypeError) as exc:
             code = 'NO_CONSISTENT_CANDIDATE' if str(exc) == 'NO_CONSISTENT_CANDIDATE' else 'STRATEGY_INVALID'
             return failure(code, '策略无法处理当前公开历史或任务参数')
@@ -138,12 +150,15 @@ class MotionUncertain(RuntimeError):
 
 
 class DAgent:
-    def __init__(self, client, mode, motion):
+    def __init__(self, client, mode, motion, *, enable_configurable_rules=False):
         self.client = client
         self.mode = mode
         self.motion = motion
         self.lanes = ('strategy',) if motion is None else tuple(COMMAND_TYPES)
-        self.strategy = StrategyHandler(client)
+        self.strategy = StrategyHandler(client, enable_configurable_rules)
+        self.capabilities = [COMMAND_TYPES[lane] for lane in self.lanes]
+        if enable_configurable_rules:
+            self.capabilities.append(CAPABILITY)
         self.stop = threading.Event()
         self.lock = threading.Lock()
         self.active = set()
@@ -156,7 +171,7 @@ class DAgent:
             status = 'unknown' if self.unknown_motion else 'busy' if active else 'ready'
         self.client.event('module.heartbeat', dict(
             instance_id=self.client.instance_id, module_status=status, active_command_ids=active,
-            capabilities=[COMMAND_TYPES[lane] for lane in self.lanes], runtime_mode=self.mode,
+            capabilities=self.capabilities, runtime_mode=self.mode,
         ))
 
     def run(self):
