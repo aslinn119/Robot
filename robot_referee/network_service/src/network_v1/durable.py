@@ -13,7 +13,7 @@ from .transport import ProtocolError
 
 class DurableCoordinator(Coordinator):
     FIELDS = ('tasks', 'receipts', 'modules', 'state', 'secret', 'seed',
-              'lies_used', 'creates', 'after_say', 'last_answer', 'deadlines', 'archives',
+              'lies_used', 'session_lie_policy', 'creates', 'after_say', 'last_answer', 'deadlines', 'archives',
               'candidate', 'mismatch_count', 'capture_attempt', 'evidence', 'evidence_requests', 'exit_context', 'retired_instances', 'reset_audit', 'listen_failures', 'answer_corrections', 'diagnostic_events')
 
     def __init__(self, tokens, directory, clock=time.monotonic):

@@ -8,8 +8,9 @@ from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from .configured_strategy import CAPABILITY, decide_for_c
-from .lie_strategy import current_strategy
+from .configured_rules import Rules
+from .configured_strategy import CAPABILITY, SESSION_CAPABILITY, decide_for_c
+from .lie_strategy import VALID, current_strategy, effective_strategy
 from .strategy import opening_questions
 from .team_strategy import decide, replay_profile
 
@@ -60,14 +61,16 @@ class RefereeClient:
     def next_command(self, lane, *, wait_ms=500):
         return self.request('/modules/D/commands/next?lane={}&wait_ms={}'.format(lane, wait_ms))['command']
 
-    def request(self, path, payload=None, *, attempts=3, timeout=2):
+    def request(self, path, payload=None, *, attempts=3, timeout=2, headers=None, raw_json=False):
         body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode('utf-8')
-        request = Request(self.base_url + path, data=body, headers=self.headers)
+        request = Request(self.base_url + path, data=body, headers={**self.headers, **(headers or {})})
         for attempt in range(attempts):
             delay = (0.3, 0.9)[min(attempt, 1)]
             try:
                 with self.opener.open(request, timeout=timeout) as response:
                     reply = json.load(response)
+                if raw_json:
+                    return reply
                 data = reply.get('data') if isinstance(reply, dict) else None
                 if not isinstance(data, dict) or not reply.get('server_instance_id'):
                     raise ValueError('incomplete response')
@@ -105,12 +108,29 @@ class RefereeClient:
 
 
 class StrategyHandler:
-    def __init__(self, client, enable_configurable_rules=False):
+    def __init__(self, client, enable_configurable_rules=False, enable_v2_session=False):
         self.client = client
         self.enable_configurable_rules = enable_configurable_rules
+        self.enable_v2_session = enable_v2_session
         self.game_id = None
         self.profile = None
         self.lie_policy = None
+
+    def legacy_profile(self, game_id):
+        finished = []
+        summaries = self.client.request('/games?limit=20')['games']
+        for row in reversed(summaries):
+            if row['phase'] != 'finished' or row['game_id'] == game_id:
+                continue
+            game = self.client.request('/games/' + row['game_id'] + '/public')['state']
+            if 'rules' in game or (game.get('result') or {}).get('outcome') not in ('guesser_win', 'hider_win'):
+                continue
+            if game['mode'] == 'player_hides' and game['history']:
+                first = game['history'][0]
+                if (first['comparison'], first['number']) not in opening_questions():
+                    continue
+            finished.append(game)
+        return replay_profile(finished)
 
     def __call__(self, command):
         game_id = command['game_id']
@@ -119,23 +139,18 @@ class StrategyHandler:
             configured = 'rules' in payload or 'rule_hash' in payload
             if configured and not self.enable_configurable_rules:
                 return failure('CAPABILITY_UNAVAILABLE', '当前 D 未启用可配置猜牌')
+            enhanced = 'v2_lie_policy' in payload
+            if enhanced and (not self.enable_v2_session or not configured or payload['v2_lie_policy'] not in VALID):
+                return failure('CAPABILITY_UNAVAILABLE', '当前 D 无法执行会话选定的策略')
             if game_id != self.game_id:
-                finished = []
-                summaries = self.client.request('/games?limit=20')['games']
-                for row in reversed(summaries):
-                    if row['phase'] != 'finished' or row['game_id'] == game_id:
-                        continue
-                    game = self.client.request('/games/' + row['game_id'] + '/public')['state']
-                    if 'rules' in game or (game.get('result') or {}).get('outcome') not in ('guesser_win', 'hider_win'):
-                        continue
-                    if game['mode'] == 'player_hides' and game['history']:
-                        first = game['history'][0]
-                        if (first['comparison'], first['number']) not in opening_questions():
-                            continue
-                    finished.append(game)
-                self.profile = replay_profile(finished)
-                # 首个本局策略任务固定配置。断线重连后的运行期配置由操作员保持一致。
-                self.lie_policy = current_strategy() if configured and payload.get('mode') == 'robot_hides' else None
+                # 增强局只使用会话画像选择的策略，不混入服务上其他玩家的 V1 局。
+                self.profile = ((), 'mixed') if enhanced else self.legacy_profile(game_id)
+                self.lie_policy = None
+                if configured and payload.get('mode') == 'robot_hides':
+                    preferred = current_strategy(payload.get('v2_lie_policy', 'bounded_seeded'))
+                    self.lie_policy = effective_strategy(preferred, Rules.from_document(payload['rules']))
+                    if enhanced:
+                        log('D session policy: game_id={} strategy={}'.format(game_id, self.lie_policy))
                 self.game_id = game_id
             openings, style = self.profile
             legacy = partial(decide, previous_openings=openings, style=style)
@@ -150,15 +165,17 @@ class MotionUncertain(RuntimeError):
 
 
 class DAgent:
-    def __init__(self, client, mode, motion, *, enable_configurable_rules=False):
+    def __init__(self, client, mode, motion, *, enable_configurable_rules=False, enable_v2_session=False):
         self.client = client
         self.mode = mode
         self.motion = motion
         self.lanes = ('strategy',) if motion is None else tuple(COMMAND_TYPES)
-        self.strategy = StrategyHandler(client, enable_configurable_rules)
+        self.strategy = StrategyHandler(client, enable_configurable_rules, enable_v2_session)
         self.capabilities = [COMMAND_TYPES[lane] for lane in self.lanes]
         if enable_configurable_rules:
             self.capabilities.append(CAPABILITY)
+        if enable_v2_session:
+            self.capabilities.append(SESSION_CAPABILITY)
         self.stop = threading.Event()
         self.lock = threading.Lock()
         self.active = set()

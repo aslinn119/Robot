@@ -18,6 +18,7 @@ class Coordinator(Transport):
         self.secret = None
         self.seed = None
         self.lies_used = 0
+        self.session_lie_policy = None
         self.creates = {}
         self.after_say = {}
         self.last_answer = None
@@ -39,6 +40,8 @@ class Coordinator(Transport):
         payload.update(mode=s['mode'], history=s['history'], max_lies=self.max_lies())
         if 'rules' in s:
             payload.update(rules=s['rules'], rule_hash=s['rule_hash'])
+        if self.session_lie_policy is not None:
+            payload['v2_lie_policy'] = self.session_lie_policy
         self.command('strategy.decide', payload)
 
     def create_game(self, role, body, key):

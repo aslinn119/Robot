@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--strategy-only', action='store_true',
                         help='只在笔记本运行策略，支持 C 主线的无动作实机局')
     parser.add_argument('--configured-rules', action='store_true', help='向候选 C 声明可配置猜牌能力')
+    parser.add_argument('--v2-session', action='store_true', help='执行增强会话按匿名玩家画像选定的策略')
     parser.add_argument('--check-only', action='store_true',
                         help='只读检查 C 版本和 D 通道权限，随后退出')
     parser.add_argument('--answer-style', choices=('standard', 'lively'), default='standard')
@@ -50,7 +51,8 @@ def main():
         motion = MotionHandler(client, args.mode, SCRIPTS / 'head_action.py',
                                lively=args.answer_style == 'lively', card_target=args.card_target,
                                result_style=args.result_style)
-    agent = DAgent(client, args.mode, motion, enable_configurable_rules=args.configured_rules)
+    agent = DAgent(client, args.mode, motion, enable_configurable_rules=args.configured_rules or args.v2_session,
+                   enable_v2_session=args.v2_session)
     try:
         if args.check_only:
             health = client.check(agent.lanes)

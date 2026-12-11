@@ -6,6 +6,7 @@ from .configured_rules import Rules, advance, candidates, is_number, original_ru
 
 
 CAPABILITY = "strategy.configured_rules.v1"
+SESSION_CAPABILITY = "strategy.v2_session.v1"
 
 
 def policy_name(rules):

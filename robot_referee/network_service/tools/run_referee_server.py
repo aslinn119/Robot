@@ -16,6 +16,7 @@ def main():
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--enable-robot', action='store_true', help='查验模块状态后允许实机对局')
     parser.add_argument('--enable-configurable-rules', action='store_true', help='允许 C 确认后创建带生成规则的对局')
+    parser.add_argument('--enable-v2-session', action='store_true', help='接受增强会话的策略建议与局后复盘')
     parser.add_argument('--enable-motion', action='store_true', help='自动协调答语、思考回正和胜败动作')
     parser.add_argument('--thinking-action',choices=['think','look_at_person'],default='think',help='Opt-in person gaze; falls back to think when capability missing')
     parser.add_argument('--enable-card-search',action='store_true',help='Opt-in search only in authorized capture phases')
@@ -28,6 +29,8 @@ def main():
         parser.error('Visual attention requires --enable-motion')
     if args.enable_motion and not args.enable_robot:
         parser.error('--enable-motion 需要 --enable-robot')
+    if args.enable_v2_session and not args.enable_configurable_rules:
+        parser.error('--enable-v2-session 需要 --enable-configurable-rules')
     tokens = {r: os.environ.get('ROBAN_TOKEN_' + r, '') for r in 'ABCD'}
     if not all(tokens.values()) or len(set(tokens.values())) != 4:
         parser.error('Set four distinct ROBAN_TOKEN_A/B/C/D environment variables first.')
@@ -35,7 +38,8 @@ def main():
         coordinator = ManagedCoordinator(tokens, args.journal_dir, enable_robot=args.enable_robot,
                                          listen_seconds=args.listen_seconds, enable_motion=args.enable_motion,
                                          thinking_action=args.thinking_action,enable_card_search=args.enable_card_search,
-                                         enable_configurable_rules=args.enable_configurable_rules)
+                                         enable_configurable_rules=args.enable_configurable_rules,
+                                         enable_v2_session=args.enable_v2_session)
     except (ValueError, OSError, KeyError, TypeError):
         parser.error('Cannot load network journal. Check runtime/network_private/network_private.json; original data is preserved.')
     server = create_server(coordinator, args.port, args.host)

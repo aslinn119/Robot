@@ -13,7 +13,7 @@ from .transport import ProtocolError
 from .visual_attention import marker_center
 from vendor_d.configured_analysis import analyze
 from vendor_d.configured_rules import Rules, RuleError, candidates, original_rules, truth
-from vendor_d.configured_strategy import policy_name
+from vendor_d.configured_strategy import LIE_POLICIES, policy_name
 
 
 class GameCoordinator(Coordinator):
@@ -50,6 +50,8 @@ class GameCoordinator(Coordinator):
                 raise ProtocolError(409, 'REQUEST_CONFLICT')
             return copy.deepcopy(response), True
         configured = None
+        enhanced = 'v2_lie_policy' in body
+        policy = body.get('v2_lie_policy')
         if 'rules' in body:
             if not getattr(self, 'enable_configurable_rules', False):
                 raise ProtocolError(400, 'BAD_REQUEST')
@@ -59,10 +61,16 @@ class GameCoordinator(Coordinator):
                 raise ProtocolError(400, 'INVALID_RULES') from error
             if configured.mode != body['mode']:
                 raise ProtocolError(400, 'INVALID_RULES')
-            self.require_configured_strategy()
+            if enhanced and (not getattr(self, 'enable_v2_session', False) or policy not in LIE_POLICIES
+                             or (configured.mode != 'robot_hides' or configured.max_lies != 1)
+                             and policy != 'bounded_seeded'):
+                raise ProtocolError(400, 'INVALID_SESSION_POLICY')
+            self.require_configured_strategy(session=enhanced)
         translated = dict(body, mode='robot_hides')
         translated.pop('rules', None)
+        translated.pop('v2_lie_policy', None)
         super().create_game(role, translated, key)
+        self.session_lie_policy = policy
         self.secret = None
         self.candidate = None
         self.mismatch_count = self.capture_attempt = 0

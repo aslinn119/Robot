@@ -28,7 +28,7 @@ QUESTIONS = tuple((kind, n) for kind in ("gt", "lt", "eq") for n in NUMBERS)
 EPS = 1e-9
 
 
-def current_strategy():
+def current_strategy(default="bounded_seeded"):
     """读取配置，缺失或结构错误时使用默认策略。"""
     path = os.environ.get("ROBAN_STRATEGY_FILE")
     if path:
@@ -40,7 +40,7 @@ def current_strategy():
                 return name
         except (OSError, ValueError):
             pass
-    return "bounded_seeded"
+    return default
 
 
 def applicable(name, rules):
@@ -67,14 +67,17 @@ def select_lie_plan(name, rules, seed):
     raise ValueError("未知的固定说谎策略")
 
 
+def effective_strategy(name, rules):
+    if not applicable(name, rules):
+        return "bounded_seeded"
+    if name == "S2" and (rules.max_questions < 7 or rules.question_types != COMPARISONS):
+        return "S1"
+    return name
+
+
 def should_lie(rules, payload, name=None):
     """本问是否撒谎。payload 为 C 下发的 answer_question 任务参数。"""
-    if name is None:
-        name = current_strategy()
-    if not applicable(name, rules):
-        name = "bounded_seeded"
-    if name == "S2" and (rules.max_questions < 7 or rules.question_types != COMPARISONS):
-        name = "S1"
+    name = effective_strategy(current_strategy() if name is None else name, rules)
     lies_used = payload.get("lies_used") or 0
     if lies_used >= rules.max_lies:
         return False
