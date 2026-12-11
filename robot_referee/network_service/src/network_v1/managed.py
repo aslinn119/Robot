@@ -8,6 +8,7 @@ from .transport import ProtocolError, OWNERS
 from . import visual_attention as attention
 from . import motion_policy as motion_guard
 from . import acceptance
+from vendor_d.configured_strategy import CAPABILITY
 
 
 def uuid_valid(value):
@@ -16,11 +17,13 @@ def uuid_valid(value):
 
 class ManagedCoordinator(DurableCoordinator):
     def __init__(self, tokens, directory, clock=None, enable_robot=False, listen_seconds=30,
-                 *, enable_motion=False, thinking_action='think', enable_card_search=False):
+                 *, enable_motion=False, thinking_action='think', enable_card_search=False,
+                 enable_configurable_rules=False):
         if type(listen_seconds) is not int or not 5 <= listen_seconds <= 120:
             raise ValueError('listen_seconds must be an integer from 5 to 120')
         self.listen_window_ms = listen_seconds * 1000
         self.allow_robot = enable_robot
+        self.enable_configurable_rules = enable_configurable_rules
         if enable_motion and not enable_robot:
             raise ValueError('自动动作需要启用实机模式')
         self.motion_enabled = False  # 受管模式在播报入队时配对，旧触发分支保持关闭。
@@ -197,6 +200,9 @@ class ManagedCoordinator(DurableCoordinator):
             result = super().next(role, module, lane)
             command = result['command']
             if not command:return result
+            if module == 'D' and lane == 'strategy' and 'rules' in command['payload']:
+                if not self.has_configured_strategy():
+                    return {'command': None}
             active_vision=any(t['command']['command_type']=='vision.capture' and (t['status'] in ('accepted','running') or t['executor_state']=='unknown') for t in self.tasks.values())
             active_motion=any(t['command']['command_type']=='motion.execute' and (t['status'] in ('queued','accepted','running') or t['executor_state']=='unknown') for t in self.tasks.values())
             if module=='B' and command['command_type']=='vision.capture' and active_motion:return {'command':None}
@@ -271,15 +277,31 @@ class ManagedCoordinator(DurableCoordinator):
             # A and B must report actual devices. Pure D strategy is hardware-independent.
             if role in 'AB' and module.get('runtime_mode') != 'robot':
                 raise ProtocolError(503, 'RUNTIME_MODE_MISMATCH')
-            if role == 'D' and module.get('runtime_mode') == 'mock' and set(module['capabilities']) != {'strategy.decide'}:
+            if role == 'D' and module.get('runtime_mode') == 'mock' and set(module['capabilities']) - {CAPABILITY} != {'strategy.decide'}:
                 raise ProtocolError(503, 'RUNTIME_MODE_MISMATCH')
+
+    def has_configured_strategy(self):
+        module = self.modules.get('D', {})
+        return (self.clock() - module.get('seen', float('-inf')) <= 6
+                and {'strategy.decide', CAPABILITY}.issubset(module.get('capabilities', ())))
+
+    def require_configured_strategy(self, allow_busy=False):
+        module = self.modules.get('D', {})
+        if not self.has_configured_strategy():
+            raise ProtocolError(503, 'CONFIGURED_STRATEGY_UNAVAILABLE')
+        if module['status'] not in (('ready', 'busy') if allow_busy else ('ready',)):
+            raise ProtocolError(503, 'MODULE_NOT_READY')
+        if not allow_busy and module.get('active_command_ids'):
+            raise ProtocolError(503, 'MODULE_NOT_READY')
 
     def create_game(self, role, body, key):
         with self.lock:
             # Validate authorization/shape before robot readiness diagnostics.
             if role != 'C':
                 raise ProtocolError(403, 'FORBIDDEN')
-            if not isinstance(body, dict) or set(body) != {'protocol_version', 'mode', 'runtime_mode'} or body['protocol_version'] != '1.0' or body['mode'] not in ('robot_hides', 'player_hides') or body['runtime_mode'] not in ('robot', 'mock') or not uuid_valid(key):
+            fields = {'protocol_version', 'mode', 'runtime_mode'}
+            shapes = (fields, fields | {'rules'}) if self.enable_configurable_rules else (fields,)
+            if not isinstance(body, dict) or set(body) not in shapes or body['protocol_version'] != '1.0' or body['mode'] not in ('robot_hides', 'player_hides') or body['runtime_mode'] not in ('robot', 'mock') or not uuid_valid(key):
                 raise ProtocolError(400, 'BAD_REQUEST')
             if key not in self.creates and body['runtime_mode'] == 'robot':
                 self.robot_requirements()
@@ -338,7 +360,10 @@ class ManagedCoordinator(DurableCoordinator):
             raise ProtocolError(409, 'INSTANCE_RETIRED')
         caps, active = payload['capabilities'], payload['active_command_ids']
         allowed = {kind for kind, (owner, _) in OWNERS.items() if owner == role}
-        if role=='D':allowed |= {attention.CAP_PERSON,attention.CAP_SEARCH}
+        if role=='D':
+            allowed |= {attention.CAP_PERSON,attention.CAP_SEARCH}
+            if self.enable_configurable_rules:
+                allowed.add(CAPABILITY)
         if payload['runtime_mode'] not in ('mock', 'robot') or not isinstance(caps, list) or any(not isinstance(c, str) or c not in allowed for c in caps) or len(set(caps)) != len(caps) or not isinstance(active, list) or len(active) > (2 if role == 'D' else 1) or any(not uuid_valid(c) for c in active) or len(set(active)) != len(active):
             raise ProtocolError(400, 'BAD_REQUEST')
         for cid in active:
@@ -475,6 +500,8 @@ class ManagedCoordinator(DurableCoordinator):
                 raise ProtocolError(409, 'EXECUTOR_NOT_IDLE')
             if self.state['runtime_mode'] == 'robot':
                 self.robot_requirements(allow_busy=True)
+            if 'rules' in self.state:
+                self.require_configured_strategy(allow_busy=True)
             busy = any(t['status'] in ('accepted','running') for t in self.tasks.values())
             if self.state['runtime_mode'] == 'robot':
                 busy = busy or any(m['status'] != 'ready' or m.get('active_command_ids') for m in self.modules.values())

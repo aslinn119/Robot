@@ -3,12 +3,17 @@ import base64
 import copy
 import hashlib
 import io
+import json
 import warnings
 from datetime import datetime
+from dataclasses import asdict
 from PIL import Image
 from .coordinator import Coordinator, uid
 from .transport import ProtocolError
 from .visual_attention import marker_center
+from vendor_d.configured_analysis import analyze
+from vendor_d.configured_rules import Rules, RuleError, candidates, original_rules, truth
+from vendor_d.configured_strategy import policy_name
 
 
 class GameCoordinator(Coordinator):
@@ -22,6 +27,13 @@ class GameCoordinator(Coordinator):
         self.exit_context = None
         self.answer_corrections = []
 
+    def public(self):
+        state = super().public()
+        if state and state.get('pending') and state['pending']['kind'] == 'reveal':
+            # A 播报给正在核验的玩家，公开接口要等最终揭牌确认。
+            state['pending']['number'] = None
+        return state
+
     def create_game(self, role, body, key):
         if not isinstance(body, dict) or body.get('mode') not in ('player_hides','robot_hides'):
             return super().create_game(role, body, key)
@@ -29,10 +41,27 @@ class GameCoordinator(Coordinator):
             raise ProtocolError(403, 'FORBIDDEN')
         if key in self.creates:
             original, response = self.creates[key]
-            if original != body:
+            # JSON 指纹区分布尔值与同值整数，已确认规则不可借重试改写。
+            if 'rules' in body or 'rules' in original:
+                matches = json.dumps(original, sort_keys=True) == json.dumps(body, sort_keys=True)
+            else:
+                matches = original == body
+            if not matches:
                 raise ProtocolError(409, 'REQUEST_CONFLICT')
             return copy.deepcopy(response), True
+        configured = None
+        if 'rules' in body:
+            if not getattr(self, 'enable_configurable_rules', False):
+                raise ProtocolError(400, 'BAD_REQUEST')
+            try:
+                configured = Rules.from_document(body['rules'])
+            except RuleError as error:
+                raise ProtocolError(400, 'INVALID_RULES') from error
+            if configured.mode != body['mode']:
+                raise ProtocolError(400, 'INVALID_RULES')
+            self.require_configured_strategy()
         translated = dict(body, mode='robot_hides')
+        translated.pop('rules', None)
         super().create_game(role, translated, key)
         self.secret = None
         self.candidate = None
@@ -43,9 +72,16 @@ class GameCoordinator(Coordinator):
             if task['status'] == 'queued':
                 task['status'] = 'cancelled'
         self.state.update(mode=body['mode'])
+        if configured:
+            self.state.update(rules=configured.document(), rule_hash=configured.digest,
+                              rule_analysis=asdict(analyze(configured)), strategy_policy=policy_name(configured),
+                              remaining_questions=configured.max_questions)
         if body['mode'] == 'player_hides':
             self.state['phase'] = 'waiting_strategy'
-            self.say('猜牌小侦探上线！请藏好卡牌，先别让我看到牌面。', 'prompt', 'strategy')
+            text = '猜牌小侦探上线！请藏好卡牌，先别让我看到牌面。'
+            if configured:
+                text += '本局我最多提问%s次，你最多可以说%s次假话。' % (configured.max_questions, configured.max_lies)
+            self.say(text, 'prompt', 'strategy')
         else:
             self.state['phase'] = 'registration_capture'
             self.capture('registration')
@@ -95,12 +131,12 @@ class GameCoordinator(Coordinator):
         if self.state['mode'] != 'player_hides':
             return super().strategy()
         self.state['phase'] = 'waiting_strategy'
-        self.command('strategy.decide', dict(purpose='guess_next', mode='player_hides', history=self.state['history'], remaining_questions=self.state['remaining_questions'], max_lies=1))
+        self.strategy_command(purpose='guess_next', remaining_questions=self.state['remaining_questions'])
 
     def candidates(self):
-        def truth(value, question):
-            return {'gt':value > question['number'], 'lt':value < question['number'], 'eq':value == question['number']}[question['comparison']]
-        return [n for n in range(1, 11) if sum(truth(n, q) != q['answer'] for q in self.state['history']) <= 1]
+        s = self.state
+        rules = Rules.from_document(s['rules']) if 'rules' in s else original_rules(s['mode'])
+        return [card for card, _ in candidates(rules, s['history'])]
 
     def apply_result(self, cmd, r):
         if self.state['mode'] != 'player_hides' and cmd['command_type'] not in ('vision.capture','registration.confirm'):
@@ -126,7 +162,11 @@ class GameCoordinator(Coordinator):
                 self.secret = c['value']
                 self.candidate = None
                 self.state.update(pending=None, phase='waiting_question')
-                self.say('记住啦，秘密装进小脑袋了！请收好牌，轮到你提问。', 'prompt', 'listen')
+                text = '记住啦，秘密装进小脑袋了！请收好牌，轮到你提问。'
+                if 'rules' in self.state:
+                    text += '本局你最多提问%s次，我最多可以说%s次假话。' % (
+                        self.state['rules']['max_questions'], self.max_lies())
+                self.say(text, 'prompt', 'listen')
         elif kind == 'strategy.decide':
             self.guess_result(r)
         elif kind == 'speech.listen':
@@ -166,7 +206,7 @@ class GameCoordinator(Coordinator):
         if self.state['phase'] != 'waiting_strategy' or set(r) != fields or r['answer'] is not None or r['lie_applied'] is not None or type(r['number']) is not int or not 1 <= r['number'] <= 10 or not isinstance(r['candidates'], list) or any(type(n) is not int for n in r['candidates']) or r['candidates'] != self.candidates():
             raise ProtocolError(400, 'BAD_RESULT')
         if r['decision'] == 'question':
-            if self.state['remaining_questions'] < 1 or r['comparison'] not in ('gt','lt','eq') or r['certainty'] != 'not_final':
+            if self.state['remaining_questions'] < 1 or r['comparison'] not in self.question_types() or r['certainty'] != 'not_final':
                 raise ProtocolError(409, 'INVALID_STRATEGY')
             self.state['locked_question'] = dict(question_id=uid(), comparison=r['comparison'], number=r['number'])
             self.state['phase'] = 'waiting_answer'
@@ -281,10 +321,9 @@ class GameCoordinator(Coordinator):
         self.secret = value
         lies = []
         for i, q in enumerate(self.state['history'],1):
-            truth = {'gt':value>q['number'],'lt':value<q['number'],'eq':value==q['number']}[q['comparison']]
-            if truth != q['answer']:
+            if truth(value, q['comparison'], q['number']) != q['answer']:
                 lies.append(i)
-        if len(lies) > 1:
+        if len(lies) > self.max_lies():
             self.finish('invalid','EXCESS_LIES',value)
         else:
             win = self.state['final_submission'] == value

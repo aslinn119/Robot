@@ -4,6 +4,7 @@ import json
 import secrets
 import uuid
 from .transport import Transport, ProtocolError
+from vendor_d.configured_rules import COMPARISONS, truth
 
 
 def uid():
@@ -16,7 +17,7 @@ class Coordinator(Transport):
         self.state = None
         self.secret = None
         self.seed = None
-        self.lie_used = False
+        self.lies_used = 0
         self.creates = {}
         self.after_say = {}
         self.last_answer = None
@@ -24,6 +25,21 @@ class Coordinator(Transport):
     def public(self):
         with self.lock:
             return copy.deepcopy(self.state)
+
+    def max_lies(self):
+        rules = self.state.get('rules')
+        return rules['max_lies'] if rules else 1
+
+    def question_types(self):
+        rules = self.state.get('rules')
+        return rules['question_types'] if rules else COMPARISONS
+
+    def strategy_command(self, **payload):
+        s = self.state
+        payload.update(mode=s['mode'], history=s['history'], max_lies=self.max_lies())
+        if 'rules' in s:
+            payload.update(rules=s['rules'], rule_hash=s['rule_hash'])
+        self.command('strategy.decide', payload)
 
     def create_game(self, role, body, key):
         with self.lock:
@@ -52,7 +68,7 @@ class Coordinator(Transport):
                 if task['status'] == 'queued':
                     task['status'] = 'cancelled'
             self.secret, self.seed = secrets.randbelow(10) + 1, secrets.randbelow(2**31)
-            self.lie_used = False
+            self.lies_used = 0
             self.last_answer = None
             self.state = dict(protocol_version='1.0', game_id=uid(), mode='robot_hides', runtime_mode=body['runtime_mode'], phase='waiting_question', paused=False, resume_phase=None, input_epoch=0, remaining_questions=7, history=[], pending=None, locked_question=None, final_submission=None, result=None, started_at=datetime.now().astimezone().isoformat(), ended_at=None)
             self.say('脑力对决开始啦！你有七次提问机会，最后提交一个数字。', 'prompt', 'listen')
@@ -83,7 +99,7 @@ class Coordinator(Transport):
     def event(self, role, event, instance):
         # Transaction: a rejected business result must not consume its request or task.
         with self.lock:
-            names = ('tasks', 'receipts', 'modules', 'state', 'secret', 'seed', 'lie_used', 'after_say', 'last_answer')
+            names = ('tasks', 'receipts', 'modules', 'state', 'secret', 'seed', 'lies_used', 'after_say', 'last_answer')
             backup = {n: copy.deepcopy(getattr(self, n)) for n in names}
             try:
                 key = (role, event.get('request_id')) if isinstance(event, dict) else None
@@ -198,7 +214,12 @@ class Coordinator(Transport):
             self.control(intent)
             return
         if intent == 'help':
-            self.say('来过招吧！可以问大于、小于、等于某个数字，或说最终提交。', 'feedback', 'listen')
+            if 'rules' in self.state:
+                kinds = '、'.join({'gt':'大于','lt':'小于','eq':'等于'}[k] for k in self.question_types())
+                text = '可以问%s某个数字，或说最终提交。' % kinds if self.state['remaining_questions'] else '提问次数已用完，请说最终提交或退出。'
+            else:
+                text = '来过招吧！可以问大于、小于、等于某个数字，或说最终提交。'
+            self.say(text, 'feedback', 'listen')
             return
         if intent == 'repeat_last':
             self.say(self.last_answer['text'] if self.last_answer else '小本本还是空的，先来一道问题吧。', 'feedback', 'listen')
@@ -207,9 +228,12 @@ class Coordinator(Transport):
         if intent in ('question','final_submit','exit'):
             if intent != 'exit' and (type(r['number']) is not int or not 1 <= r['number'] <= 10):
                 raise ProtocolError(400, 'BAD_RESULT')
-            if intent == 'question' and (r['comparison'] not in ('gt','lt','eq') or s['remaining_questions'] == 0):
+            if intent == 'question' and (r['comparison'] not in COMPARISONS or s['remaining_questions'] == 0):
                 raise ProtocolError(409, 'INVALID_INTENT')
             if intent == 'question':
+                if r['comparison'] not in self.question_types():
+                    self.say('本局规则不允许这种问法。请换一种提问，或说最终提交。', 'feedback', 'listen')
+                    return
                 s['locked_question'] = dict(question_id=uid(), comparison=r['comparison'], number=r['number'])
                 s['phase'] = 'waiting_strategy'
                 self.strategy()
@@ -239,18 +263,19 @@ class Coordinator(Transport):
 
     def strategy(self):
         s = self.state
-        self.command('strategy.decide', dict(purpose='answer_question', mode='robot_hides', secret=self.secret, question=s['locked_question'], question_ordinal=len(s['history'])+1, history=s['history'], lie_used=self.lie_used, max_lies=1, decision_seed=self.seed))
+        used = {'lies_used': self.lies_used} if 'rules' in s else {'lie_used': bool(self.lies_used)}
+        self.strategy_command(purpose='answer_question', secret=self.secret, question=s['locked_question'],
+                              question_ordinal=len(s['history']) + 1, decision_seed=self.seed, **used)
 
     def answer(self, r):
         s = self.state
         q = s['locked_question']
         if s['phase'] != 'waiting_strategy' or set(r) != {'decision','comparison','number','answer','lie_applied','candidates','certainty'} or r['decision'] != 'answer' or type(r['answer']) is not bool or type(r['lie_applied']) is not bool or r['comparison'] is not None or r['number'] is not None or r['candidates'] != [] or r['certainty'] != 'not_final':
             raise ProtocolError(400, 'BAD_RESULT')
-        truth = {'gt': self.secret > q['number'], 'lt': self.secret < q['number'], 'eq': self.secret == q['number']}[q['comparison']]
-        lie = r['answer'] != truth
-        if lie != r['lie_applied'] or lie and self.lie_used:
+        lie = r['answer'] != truth(self.secret, q['comparison'], q['number'])
+        if lie != r['lie_applied'] or self.lies_used + int(lie) > self.max_lies():
             raise ProtocolError(409, 'INVALID_STRATEGY')
-        self.lie_used |= lie
+        self.lies_used += int(lie)
         s['history'].append(dict(q, answer=r['answer']))
         s['remaining_questions'] -= 1
         s['locked_question'] = None
@@ -264,8 +289,7 @@ class Coordinator(Transport):
         # Lie rounds are calculated from committed public answers, only at game end.
         rounds = []
         for i, q in enumerate(s['history'], 1):
-            truth = {'gt':self.secret > q['number'], 'lt':self.secret < q['number'], 'eq':self.secret == q['number']}[q['comparison']]
-            if q['answer'] != truth:
+            if number is not None and q['answer'] != truth(number, q['comparison'], q['number']):
                 rounds.append(i)
         s.update(phase='finished', paused=False, resume_phase=None, pending=None, locked_question=None, ended_at=datetime.now().astimezone().isoformat(), result=dict(outcome=outcome, reason_code=reason, revealed_number=number, lie_count=len(rounds) if number is not None else None, lie_rounds=rounds if number is not None else []))
         self.say('这一局收官啦！准备好再来一场脑力对决吧。', 'result')

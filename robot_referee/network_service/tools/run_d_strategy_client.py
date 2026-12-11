@@ -12,11 +12,13 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from network_v1.d_strategy_adapter import decide
 from vendor_d.team_strategy import replay_profile
 from vendor_d.strategy import opening_questions
+from vendor_d.configured_strategy import CAPABILITY
 
 
 def main():
     parser=argparse.ArgumentParser(description='D pure strategy HTTP client (mock only)')
     parser.add_argument('--server',default='http://127.0.0.1:8780')
+    parser.add_argument('--configured-rules', action='store_true', help='声明支持可配置猜牌')
     args=parser.parse_args()
     token=os.environ.get('ROBAN_TOKEN_D','')
     if not token:parser.error('Set ROBAN_TOKEN_D to the referee D token.')
@@ -38,10 +40,11 @@ def main():
     print('D strategy client ready; no motion execution.')
     last_heartbeat=0
     profiles={}
+    capabilities=['strategy.decide'] + ([CAPABILITY] if args.configured_rules else [])
     try:
         while True:
             if time.monotonic()-last_heartbeat>=2:
-                event('module.heartbeat',dict(instance_id=instance,module_status='ready',active_command_ids=[],capabilities=['strategy.decide'],runtime_mode='mock'))
+                event('module.heartbeat',dict(instance_id=instance,module_status='ready',active_command_ids=[],capabilities=capabilities,runtime_mode='mock'))
                 last_heartbeat=time.monotonic()
             cmd=request('/api/v1/modules/D/commands/next?lane=strategy&wait_ms=0')['command']
             if cmd is None:
@@ -58,7 +61,7 @@ def main():
                         if row['phase']!='finished' or row['game_id']==gid:
                             continue
                         game=request('/api/v1/games/'+row['game_id']+'/public')['state']
-                        if game.get('result',{}).get('outcome') not in ('guesser_win','hider_win'):
+                        if 'rules' in game or (game.get('result') or {}).get('outcome') not in ('guesser_win','hider_win'):
                             continue
                         if game['mode']=='player_hides' and game['history']:
                             first=game['history'][0]
@@ -66,6 +69,8 @@ def main():
                                 continue
                         finished.append(game)
                     profiles[gid]=replay_profile(finished)
+                if 'rules' in cmd['payload'] and not args.configured_rules:
+                    raise ValueError('当前 D 未启用可配置猜牌')
                 result=decide(cmd['payload'],game_id=gid,profile=profiles[gid])
                 payload=dict(status='success',result=result,error=None)
             except (ValueError,KeyError,TypeError) as error:
