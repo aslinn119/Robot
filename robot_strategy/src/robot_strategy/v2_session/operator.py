@@ -49,7 +49,7 @@ class Review:
             return '本局因超额说谎无效'
         return OUTCOMES.get(outcome, '本局已结算')
 
-    def speech(self):
+    def speech(self, *, voice_next=False):
         # 先保留最重要的本局解释，限制一次 TTS 的文本长度。
         lines = self.observations[:1] or [self.summary + '。']
         if self.observations and self.result.get('revealed_number') is None:
@@ -59,6 +59,11 @@ class Review:
             if len(lines[0]) + len(prompt) > 120:
                 lines = [self.summary + '。']
             lines.append(prompt)
+        if voice_next and self.recommendation:
+            confirmation = '愿意再玩一局请说确认，不继续请说取消。'
+            if sum(map(len, lines)) + len(confirmation) > 120:
+                lines[0] = self.summary + '。'
+            lines.append(confirmation)
         lines += self.memory_observations[:1]
         text = ''
         for line in lines:
@@ -212,9 +217,9 @@ class SessionOperator:
         except (OSError, KeyError, ValueError, TypeError):
             self.log('记忆或难度推荐不可用；对局已结算，可按原规则继续。')
 
-    def speak(self, review, *, wait_seconds=30):
+    def speak(self, review, *, wait_seconds=30, voice_next=False):
         """等待原结算动作及播报收尾，再让 C 调度 A。失败时保留终端显示。"""
-        state = self._followup(review, 'v2_recap', {'text': review.speech()}, wait_seconds)
+        state = self._followup(review, 'v2_recap', {'text': review.speech(voice_next=voice_next)}, wait_seconds)
         if state['status'] != 'succeeded':
             return state['status']
         if (state.get('result_payload') or {}).get('result') != {'spoken': True}:
@@ -224,7 +229,7 @@ class SessionOperator:
 
     def voice_decision(self, review, *, wait_seconds=135):
         """只使用当前已播报建议的确认窗；缺字段或不支持的回执交给人工。"""
-        if not review.recap_command_id or not review.recommendation or not review.recommendation['changed']:
+        if not review.recap_command_id or not review.recommendation:
             return None
         state = self._followup(review, 'v2_next_confirm',
                                {'recap_command_id': review.recap_command_id}, wait_seconds)

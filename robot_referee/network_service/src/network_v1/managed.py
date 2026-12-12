@@ -10,6 +10,7 @@ from . import motion_policy as motion_guard
 from . import acceptance
 from vendor_d.configured_strategy import CAPABILITY, SESSION_CAPABILITY
 from .v2_session import enqueue_followup, session_overview
+from .rule_dialog import EVENT as RULE_DIALOG_EVENT, active_rule_dialog, enqueue_rule_dialog
 
 
 def uuid_valid(value):
@@ -313,6 +314,8 @@ class ManagedCoordinator(DurableCoordinator):
                 shapes += (fields | {'rules', 'v2_lie_policy'},)
             if not isinstance(body, dict) or set(body) not in shapes or body['protocol_version'] != '1.0' or body['mode'] not in ('robot_hides', 'player_hides') or body['runtime_mode'] not in ('robot', 'mock') or not uuid_valid(key):
                 raise ProtocolError(400, 'BAD_REQUEST')
+            if key not in self.creates and active_rule_dialog(self):
+                raise ProtocolError(409, 'EXECUTOR_NOT_IDLE')
             if key not in self.creates and body['runtime_mode'] == 'robot':
                 self.robot_requirements()
             if key not in self.creates and self.auto_motion and self.state and self.state['phase'] == 'finished' and any(
@@ -393,6 +396,8 @@ class ManagedCoordinator(DurableCoordinator):
             return self._transaction(lambda: motion_guard.reenable(self,role,event,valid_id=uuid_valid))
         if isinstance(event, dict) and event.get('event_type') == 'control.module_reset':
             return self._transaction(lambda: self.reset_event(role, event))
+        if isinstance(event, dict) and event.get('event_type') == RULE_DIALOG_EVENT:
+            return self._transaction(lambda: enqueue_rule_dialog(self, role, event, uuid_valid))
         if isinstance(event, dict) and event.get('event_type') in ('control.v2_recap', 'control.v2_next_confirm'):
             return self._transaction(lambda: enqueue_followup(self, role, event, uuid_valid))
         def operation():

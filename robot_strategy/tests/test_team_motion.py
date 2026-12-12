@@ -94,6 +94,23 @@ class TeamMotionTest(unittest.TestCase):
             self.assertEqual(self.invoke()['status'], 'cancelled')
             self.assertEqual(run.call_count, 2)
 
+    def test_think_requires_full_body_and_returns_to_center(self):
+        self.command['payload'] = dict(action='think', reason='thinking')
+        self.public.update(mode='player_hides', phase='waiting_answer')
+        # 默认 head 模式：全身思考未启用
+        self.assertEqual(self.invoke()['error']['code'], 'ACTION_UNSUPPORTED')
+        self.motion.result_style = 'full-body'
+        with patch.object(self.motion, 'run_action', return_value={'status': 'success'}) as run, \
+                patch.object(self.motion, 'run_head', return_value={'status': 'success'}) as head:
+            self.assertEqual(self.invoke()['result'], {'action': 'think', 'executed': True})
+            self.assertEqual(run.call_args.args[:3], (Path('game_gesture.py'), 'think', ['--managed']))
+            self.assertEqual(head.call_args.args[0], 'center')
+        # 非 player_hides/waiting_answer 阶段：取消且不下发
+        self.public['phase'] = 'waiting_question'
+        with patch.object(self.motion, 'run_action', return_value={'status': 'success'}) as run:
+            self.assertEqual(self.invoke()['status'], 'cancelled')
+            run.assert_not_called()
+
     @patch('robot_strategy.team_motion.subprocess.Popen')
     def test_only_controller_completion_returns_success(self, launch):
         process = launch.return_value

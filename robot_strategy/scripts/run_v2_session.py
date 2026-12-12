@@ -10,13 +10,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from robot_strategy.configured_rules import COMPARISONS, Rules
 from robot_strategy.team_agent import RefereeClient, RefereeError
 from robot_strategy.v2_session.operator import SessionOperator
+from robot_strategy.v2_session.rules_dialog import RuleDialog
 
 
-def choose_rules():
+def choose_rules(operator, args):
     role = input('藏牌方 [1 机器人 / 2 玩家 / 回车返回] > ').strip()
     if role not in ('1', '2'):
         return None
     mode = 'robot_hides' if role == '1' else 'player_hides'
+    if args.voice_rules:
+        return RuleDialog(operator.client).negotiate('robot_hides' if role == '1' else 'player_hides')
     questions = int(input('提问次数（0～32，默认 7）> ').strip() or '7')
     lies = int(input('谎言额度（默认 1，零问时默认 0）> ').strip() or str(min(1, questions)))
     return Rules(mode, questions, lies, COMPARISONS)
@@ -43,7 +46,7 @@ def start_confirmed(operator, rules):
 def play(operator, rules, args):
     if operator.round:
         game_id = operator.resume_start()
-    elif rules is not None and confirm(rules):
+    elif rules is not None and (args.voice_rules or confirm(rules)):
         game_id = start_confirmed(operator, rules)
     else:
         return
@@ -69,12 +72,12 @@ def play(operator, rules, args):
         playback = None
         if not args.display_only:
             try:
-                playback = operator.speak(review)
+                playback = operator.speak(review, voice_next=args.voice_next)
             except RefereeError as error:
                 playback = error.code
             if playback != 'succeeded':
                 print('已保留终端复盘，播报状态 %s。' % playback)
-        if args.voice_next and playback == 'succeeded' and review.recommendation and review.recommendation['changed']:
+        if args.voice_next and playback == 'succeeded' and review.recommendation:
             print('请玩家在播报后回答「确认」或「取消」。')
             try:
                 voice = operator.voice_decision(review)
@@ -84,17 +87,18 @@ def play(operator, rules, args):
                 game_id = start_confirmed(operator, operator.next_rules(review, accept=True))
                 continue
             if voice is False:
-                print('玩家已拒绝推荐。')
+                print('玩家选择暂不继续。')
+                return
             else:
                 print('没有收到有效的语音确认。请由操作员询问玩家。')
         choice = input('[1 接受推荐 / 2 沿用原规则 / 3 重配规则或角色 / 回车返回] > ').strip()
         if choice in ('1', '2'):
             rules = operator.next_rules(review, accept=choice == '1')
         elif choice == '3':
-            rules = choose_rules()
+            rules = choose_rules(operator, args)
         else:
             return
-        if rules is None or not confirm(rules):
+        if rules is None or (not (choice == '3' and args.voice_rules) and not confirm(rules)):
             return
         game_id = start_confirmed(operator, rules)
 
@@ -106,6 +110,7 @@ def main():
     parser.add_argument('--state-dir', type=Path, default=Path('runtime/v2-session'),
                         help='操作端的匿名记忆和策略日志目录')
     parser.add_argument('--display-only', action='store_true', help='在终端展示复盘，无需 A 播报')
+    parser.add_argument('--voice-rules', action='store_true', help='机器人播报并收音协商两项规则，确认后才开局')
     parser.add_argument('--voice-next', action='store_true', help='播报建议后可由 A 语音确认下一局')
     parser.add_argument('--details', action='store_true', help='在终端展开完整推理复盘')
     args = parser.parse_args()
@@ -126,7 +131,7 @@ def main():
                     continue
                 choice = input('[1 开局 / 2 换匿名玩家 / 3 清空当前记忆 / 回车退出] > ').strip()
                 if choice == '1':
-                    play(operator, choose_rules(), args)
+                    play(operator, choose_rules(operator, args), args)
                 elif choice == '2':
                     operator.change_player()
                 elif choice == '3':

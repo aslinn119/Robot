@@ -190,7 +190,7 @@ async function mutation(action) {
     if (state && state.phase !== 'finished') { notice('当前仍有活动对局。','error'); return; }
     const missing = roles.filter(role => health.modules[role] !== 'ready');
     const detail = `原版 7 问 / 最多 1 次说谎。${labels.modes[mode]} / ${runtime.toUpperCase()}。${mode === 'player_hides' ? '开局不看牌，最后揭牌。' : '开局先让机器人识牌记住。'}${missing.length ? ` 当前 ${missing.join('、')} 尚未就绪，任务可能超时暂停。` : ''}`;
-    if (!await confirmAction('创建新对局',detail)) return;
+    if (!await confirmAction('创建原版规则对局',detail)) return;
     if (!await refresh() || originalServer !== serverId || (state && state.phase !== 'finished')) { notice('确认期间服务或对局已变化，请重新核对。','warning'); return; }
     await sendAttempt({id,path:'/api/v1/games',body:JSON.stringify({protocol_version:'1.0',mode,runtime_mode:runtime}),headers:{'Idempotency-Key':id},serverId});
   } else {

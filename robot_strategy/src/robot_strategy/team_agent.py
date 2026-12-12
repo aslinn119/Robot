@@ -28,8 +28,11 @@ def result(value):
     return dict(status='success', result=value, error=None)
 
 
-def failure(code, message, status='failed'):
-    return dict(status=status, result=None, error=dict(code=code, message=message))
+def failure(code, message, status='failed', *, settled=None):
+    error = dict(code=code, message=message)
+    if settled is not None:
+        error['settled'] = settled
+    return dict(status=status, result=None, error=error)
 
 
 class RefereeError(RuntimeError):
@@ -172,11 +175,15 @@ class DAgent:
         self.lanes = ('strategy',) if motion is None else tuple(COMMAND_TYPES)
         self.strategy = StrategyHandler(client, enable_configurable_rules, enable_v2_session)
         self.capabilities = [COMMAND_TYPES[lane] for lane in self.lanes]
+        if self.mode == 'robot' and getattr(motion, 'person_gaze', False) is True:
+            self.capabilities.append('motion.look_at_person')
         if enable_configurable_rules:
             self.capabilities.append(CAPABILITY)
         if enable_v2_session:
             self.capabilities.append(SESSION_CAPABILITY)
         self.stop = threading.Event()
+        if getattr(motion, 'person_gaze', False) is True:
+            motion.stop = self.stop
         self.lock = threading.Lock()
         self.active = set()
         self.unknown_motion = False
@@ -264,15 +271,25 @@ class DAgent:
                     outcome = self.motion(command, path, started_at)
                 else:
                     outcome = self.strategy(command)
+            if (lane == 'motion' and command['payload'].get('action') == 'look_at_person'
+                    and outcome['status'] == 'cancelled' and 'settled' not in outcome['error']):
+                outcome = failure('EXECUTOR_STATE_UNKNOWN', '注视在启动前取消，未核验 BodyHub 停姿',
+                                  settled=False)
+            error = outcome['error'] or {}
+            if lane == 'motion' and error.get('settled') is False:
+                # 显式报告未知以暂停 C，同时本地停止领取 motion。
+                uncertain = True
+                with self.lock:
+                    self.unknown_motion = True
             try:
                 self.client.event('task.result', outcome, command)
             except RefereeError as exc:
                 if exc.code not in STALE_COMMAND:
                     raise
                 log('D {} {}: result discarded ({})'.format(lane, cid, exc.code))
-                return True
-            log('D {} {}: {}'.format(lane, cid, (outcome['error'] or {}).get('code', outcome['status'])))
-            return True
+                return not uncertain
+            log('D {} {}: {}'.format(lane, cid, error.get('code', outcome['status'])))
+            return not uncertain
         except MotionUncertain as exc:
             uncertain = True
             with self.lock:
