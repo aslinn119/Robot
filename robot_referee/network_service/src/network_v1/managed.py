@@ -9,7 +9,7 @@ from . import visual_attention as attention
 from . import motion_policy as motion_guard
 from . import acceptance
 from vendor_d.configured_strategy import CAPABILITY, SESSION_CAPABILITY
-from .v2_session import enqueue_followup
+from .v2_session import enqueue_followup, session_overview
 
 
 def uuid_valid(value):
@@ -128,6 +128,7 @@ class ManagedCoordinator(DurableCoordinator):
                                        runtime_mode=m.get('runtime_mode'), capabilities=m.get('capabilities', []),
                                        active_command_ids=m.get('active_command_ids', []))
                                 for r in 'ABD' for m in [self.modules.get(r, {})]},
+                    'configurable_rules_enabled': self.enable_configurable_rules, 'v2_session_enabled': self.enable_v2_session, 'session_overview': session_overview(self),
                     'robot_enabled': self.allow_robot, 'motion_enabled': self.auto_motion, 'motion_status': 'degraded' if motion_guard.degraded(self) else 'enabled' if self.auto_motion else 'disabled', 'motion_fault': copy.deepcopy(self.state.get('motion_degraded')) if self.state else None, 'thinking_action':self.thinking_action, 'card_search_enabled':self.enable_card_search,
                     'blocking_tasks': [dict(command_id=cid, game_id=t['command']['game_id'], target=t['command']['target'], command_type=t['command']['command_type'], status=t['status'], executor_state=t['executor_state'], cancel_requested=t.get('cancel_requested',False), remaining_ms=max(0,int((self.deadlines.get(cid,self.clock())-self.clock())*1000)))
                                        for cid,t in self.tasks.items() if t['status'] in ('accepted','running') or t['executor_state']=='unknown']}

@@ -189,3 +189,22 @@ export function pureStrategyMock(module) {
   const allowed=new Set(['strategy.decide','strategy.configured_rules.v1','strategy.v2_session.v1']);
   return module?.runtime_mode==='mock' && Array.isArray(module.capabilities) && module.capabilities.includes('strategy.decide') && module.capabilities.every(cap=>allowed.has(cap));
 }
+
+export function v2SessionView(state,operator) {
+  if(!operator) return {features:'解锁 C 后查询功能开关。',text:'会话任务状态待查询。',step:null};
+  const flag=value=>value===true?'已启用':value===false?'未启用':'待查询';
+  const features=`自定义规则：${flag(operator.configurable_rules_enabled)} · 增强会话：${flag(operator.v2_session_enabled)} · 动作：${flag(operator.motion_enabled)}`;
+  const o=operator.session_overview;
+  if(!o || o.game_id!==state?.game_id || o.input_epoch!==state?.input_epoch) return {features,text:state?'尚未取得当前对局的会话任务状态。':'等待创建对局。',step:null};
+  const messages={no_game:'等待创建对局。',ordinary_game:'当前不是增强会话局；开启服务开关不代表普通开局自动进入 V2。',in_game:'本局进行中，局后任务尚未开始。',awaiting_operator:'本局已结束，等待操作端安排复盘或续局；也可能仅在操作终端展示。',recap_queued:'复盘播报已排队，等待 A 接收。',recap_accepted:'A 已接收复盘播报。',recap_running:'A 正在播报本局复盘。',recap_succeeded:'复盘播报成功回执已到，等待操作端安排下一步。',next_confirm_queued:'续局语音确认已排队，等待 A 接收。',next_confirm_accepted:'A 已接收续局收音任务。',next_confirm_running:'请玩家按操作端提示回答确认或取消。',next_confirm_succeeded:'续局收音回执已到；是否接受建议及下一局规则以操作端提交、C 实际开局为准。'};
+  let text=messages[o.phase];
+  if(!text) {
+    const name=o.task?.kind==='recap'?'复盘播报':'续局语音确认';
+    const status={failed:'失败',cancelled:'已取消',expired:'超时',unknown:'执行状态未知'}[o.task?.status]||'状态待核对';
+    text=`${name}${status}。请 A 和操作端核对任务；原对局胜负不变。`;
+  }
+  const active=/(queued|accepted|running)$/.test(o.phase);
+  const problem=['failed','cancelled','expired','unknown'].includes(o.task?.status);
+  const step=state?.phase==='finished' && o.enhanced_game ? {owner:active ? o.phase==='next_confirm_running'?'玩家':'A' : problem?'A / 操作端':'操作端',title:text} : null;
+  return {features,text,step};
+}

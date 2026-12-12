@@ -58,6 +58,35 @@ def enqueue_followup(coordinator, role, event, valid_id):
             raise ProtocolError(409, 'V2_RECAP_NOT_SPOKEN')
         cid = coordinator.command('speech.listen', dict(allowed_intents=['confirm', 'cancel'],
                                   pending_id=event['request_id'], pending_version=1, question_id=None))
+        coordinator.tasks[cid]['_v2_next_confirm'] = True
     response = dict(disposition='queued', command_id=cid)
     coordinator.receipts[key] = (fingerprint, response)
     return response, False
+
+def session_overview(coordinator):
+    """C-owned task metadata only; never expose recap text, voice content, or recommendations."""
+    state = coordinator.state
+    if not state:
+        return dict(game_id=None,input_epoch=None,enhanced_game=False,phase='no_game',task=None)
+    enhanced = coordinator.session_lie_policy is not None and 'rules' in state
+    base = dict(game_id=state['game_id'],input_epoch=state['input_epoch'],enhanced_game=enhanced,task=None)
+    if not enhanced:
+        return dict(base,phase='ordinary_game')
+    if state['phase'] != 'finished':
+        return dict(base,phase='in_game')
+    followups = [t for t in coordinator.tasks.values()
+                 if t['command']['game_id']==state['game_id']
+                 and t['command']['input_epoch']==state['input_epoch']
+                 and (t.get('_v2_recap') or t.get('_v2_next_confirm'))]
+    if not followups:
+        return dict(base,phase='awaiting_operator')
+    task = followups[-1]
+    kind = 'recap' if task.get('_v2_recap') else 'next_confirm'
+    status = task['status'] if task['status'] in ('queued','accepted','running','succeeded','failed','cancelled','expired') else 'unknown'
+    if task['executor_state']=='unknown':status='unknown'
+    command=task['command']
+    error=(task.get('result_payload') or {}).get('error') or {}
+    code=error.get('code')
+    summary=dict(command_id=command['command_id'],kind=kind,status=status,
+                 error_code=code if code in ('NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','CAPABILITY_UNAVAILABLE','CANCELLED','BAD_REQUEST','INTERNAL_ERROR') else None)
+    return dict(base,phase=kind+'_'+status,task=summary)

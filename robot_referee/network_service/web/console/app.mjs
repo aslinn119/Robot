@@ -1,4 +1,4 @@
-import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight,motionPresentation,motionReenableEvent,acceptanceText,faultGuidance,gameRulesView} from './model.mjs';
+import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight,motionPresentation,motionReenableEvent,acceptanceText,faultGuidance,gameRulesView,v2SessionView} from './model.mjs';
 const $ = id => document.getElementById(id);
 let token = '', health = null, state = null, operator = null, viewing = null, archivedState = null;
 let busy = false, polling = false, connected = false, serverId = null, uncertain = null, noticeAt = 0;
@@ -34,7 +34,10 @@ function render() {
   setText('connection', connected ? '服务已连接' : '连接中断'); $('connection').className = `chip ${connected ? 'ready' : 'offline'}`;
   $('auth-form').hidden = Boolean(token); $('lock').hidden = !token;
   setText('auth-status', token ? 'C 操作员已解锁' : '当前为只读观察模式');
-  const step = viewing ? {owner:'历史记录',title:'当前为只读历史，返回当前对局后再操作。'} : nextStep(state,operator,connected);
+  const sessionView=v2SessionView(state,operator);
+  $('v2-session-panel').hidden=Boolean(viewing);
+  setText('v2-features',sessionView.features);setText('v2-session-state',sessionView.text);
+  const step = viewing ? {owner:'历史记录',title:'当前为只读历史，返回当前对局后再操作。'} : connected && sessionView.step ? sessionView.step : nextStep(state,operator,connected);
   setText('next-owner',`现在该谁：${step.owner}`); setText('next-title',step.title);
   const motionView=motionPresentation(state,operator,health);
   setText('motion-mode',motionView.text);

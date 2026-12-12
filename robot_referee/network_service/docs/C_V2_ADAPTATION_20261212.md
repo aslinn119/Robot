@@ -28,13 +28,13 @@ git clone --branch fix/c-v2-rules-console-20261212 https://github.com/aslinn119/
 cd ~/roban_v2_candidate_20261212/robot_referee/network_service
 
 # 使用原有令牌文件与基础 .venv，仅检查，不开启服务
-bash start_referee.sh --profile robot --port 18781 \
+bash start_referee.sh --profile robot --port 18782 \
   --journal-dir "$HOME/roban_v2_runtime_20261212/c" \
   --enable-configurable-rules --check
 ```
 
 准备切换时先结束 V1 对局、停止旧 A/B/D 客户端并核对任务已结束。候选与 V1 不同时控制同一套设备。
 
-正式启动基础 V2：沿用上面的命令去掉 --check。工作台为 `http://机器人IP:18781/console/`。D 从同一候选检出运行 `d_team_agent.py --server http://127.0.0.1:18781 --strategy-only --configured-rules`，A/B 改为连接 18781 并使用新实例。选择 `--profile robot` 表示首轮不自动执行动作。
+正式启动基础 V2：沿用上面的命令去掉 --check。工作台为 `http://机器人IP:18782/console/`。D 从同一候选检出运行 `d_team_agent.py --server http://127.0.0.1:18782 --strategy-only --configured-rules`，A/B 改为连接 18782 并使用新实例。选择 `--profile robot` 表示首轮不自动执行动作。
 
 完整 V2 在同一 C 命令上增加 --enable-v2-session，D 使用 --v2-session，操作端使用 run_v2_session.py；不能只按工作台“创建原版对局”就认定记忆或动态难度已经启用。

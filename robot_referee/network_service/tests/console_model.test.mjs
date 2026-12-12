@@ -152,3 +152,20 @@ test('configured pure strategy D passes UI robot-mode preflight without allowing
  const check=preflight({state:null,operator:o,health:{modules:{A:'ready',B:'ready',D:'ready'}},connected:true,runtimeMode:'robot'});assert.equal(check.ready,true);
  o.motion_enabled=true;assert.equal(preflight({state:null,operator:o,health:{modules:{A:'ready',B:'ready',D:'ready'}},connected:true,runtimeMode:'robot'}).ready,false);
 });
+import {v2SessionView} from '../web/console/model.mjs';
+test('V2 session view separates feature flags from current game and hides stale metadata',()=>{
+ const state={game_id:'g',input_epoch:4,phase:'finished'};
+ const op={configurable_rules_enabled:true,v2_session_enabled:true,motion_enabled:false,session_overview:{game_id:'g',input_epoch:4,enhanced_game:false,phase:'ordinary_game',task:null}};
+ let view=v2SessionView(state,op);assert.match(view.features,/增强会话：已启用/);assert.match(view.text,/不是增强会话局/);assert.equal(view.step,null);
+ view=v2SessionView(state,{...op,session_overview:{...op.session_overview,game_id:'old'}});assert.match(view.text,/尚未取得/);assert.equal(view.step,null);
+ assert.match(v2SessionView(state,null).features,/解锁/);
+});
+test('V2 session next actor tracks recap and confirmation without asserting difficulty consent',()=>{
+ const state={game_id:'g',input_epoch:4,phase:'finished'};
+ const op={configurable_rules_enabled:true,v2_session_enabled:true,motion_enabled:false,session_overview:{game_id:'g',input_epoch:4,enhanced_game:true,phase:'recap_running',task:{kind:'recap',status:'running'}}};
+ assert.equal(v2SessionView(state,op).step.owner,'A');
+ op.session_overview.phase='next_confirm_running';assert.equal(v2SessionView(state,op).step.owner,'玩家');
+ op.session_overview.phase='next_confirm_succeeded';op.session_overview.task={kind:'next_confirm',status:'succeeded'};
+ const finished=v2SessionView(state,op);assert.match(finished.text,/实际开局为准/);assert.doesNotMatch(finished.text,/已接受|已增加难度/);
+ op.session_overview.phase='next_confirm_unknown';op.session_overview.task.status='unknown';assert.match(v2SessionView(state,op).text,/执行状态未知/);assert.match(v2SessionView(state,op).step.owner,/A/);
+});
