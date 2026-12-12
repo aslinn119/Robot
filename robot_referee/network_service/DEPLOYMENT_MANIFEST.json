@@ -100,6 +100,8 @@
     "src/vendor_d/configured_strategy.py": "0eff9d5b2eed1660496f45b49eede4d3d55d586d992448b0a2f6b4ded9e5d474",
     "docs/C_V2_ADAPTATION_20261212.md": "79d470fed1f01cd3b0deb0c5bc7dae26da69fa41a5d4db83cff9cdcff4cecb7d",
     "tools/open_configured_game.py": "dfcd8bdda7e1d2c1b7b4a87392a00bb9fd132eab92bb7a28789234b54296b0e8",
-    "tests/test_configured_cli.py": "8a7ab60182e750cd04ebeb88e6c9580d7e99de2104154e692170b9d14cf6c821"
+    "tests/test_configured_cli.py": "8a7ab60182e750cd04ebeb88e6c9580d7e99de2104154e692170b9d14cf6c821",
+    "tools/run_v2_boundary_acceptance.py": "10e199515d3807c131b9b9746046c0083e0d2e2d9d29b8d0a633156cbed461c8",
+    "docs/V2_BOUNDARY_ACCEPTANCE.md": "a1fc7a136b840017bea615ba90fd7f943ea8149989746f9884731d244900d272"
   }
 }
