@@ -128,7 +128,7 @@ export function preflight({state,operator,health,connected,runtimeMode}) {
       const m=operator.modules?.[role];
       add(m?.instance_id && (health?.modules?.[role] ?? m.module_status)==='ready' && !m.active_command_ids?.length,`${role} 已绑定、就绪且无活动任务`,`请 ${role} 检查客户端、当前 C 地址及实例号。`);
       add(needed[role].every(c=>m?.capabilities?.includes(c)),`${role} 必要能力齐全`,`请 ${role} 核对能力声明：${needed[role].join('、')}。`);
-      if(runtimeMode==='robot') add(m && (role!=='D'?m.runtime_mode==='robot':m.runtime_mode==='robot' || (!operator.motion_enabled && m.runtime_mode==='mock' && m.capabilities.length===1 && m.capabilities[0]==='strategy.decide')),`${role} 模式匹配`,`请 ${role} 使用正确模式；动作 D 需 robot。`);
+      if(runtimeMode==='robot') add(m && (role!=='D'?m.runtime_mode==='robot':m.runtime_mode==='robot' || (!operator.motion_enabled && pureStrategyMock(m))),`${role} 模式匹配`,`请 ${role} 使用正确模式；动作 D 需 robot。`);
     }
   }
   return {ready:checks.every(c=>c.ok),checks};
@@ -175,4 +175,17 @@ export function faultGuidance(state,pause,operator) {
   if(owner==='D' && kind==='motion.execute') return {owner,title:'D 动作未正常完成',action:'请 D 查看本地动作日志，核对控制权限、设备状态和停稳情况；错误码不足以判定具体原因。',next:operator?.motion_status==='degraded'?'本局动作已停用；处理后可按需人工重新启用，不重放失败动作。':'真实终态和停稳确认后，再按恢复条件处理。'};
   if(code==='TIMEOUT' || pause.reason==='TASK_TIMEOUT') return {owner,title:'任务等待超时',action:`请 ${owner} 检查原任务是否仍在执行，并回报完成、失败或取消。`,next:'按下方收尾条件处理，不重复启动同一任务。'};
   return {owner,title:'任务故障待排查',action:`请 ${owner} 核对该任务的本地日志；当前错误码不足以确定底层原因。`,next:'处理原因并满足下方恢复条件后，再点击恢复。'};
+}
+
+export function gameRulesView(state) {
+  if(!state) return {maximum:null,text:'等待创建对局。'};
+  if(!Object.hasOwn(state,'rules')) return {maximum:7,text:'本局规则：原版 7 问 / 最多 1 次说谎；问法：大于、小于、等于。'};
+  const r=state.rules;
+  if(!r || !Number.isInteger(r.max_questions) || r.max_questions<0 || r.max_questions>32 || !Number.isInteger(r.max_lies) || r.max_lies<0 || r.max_lies>r.max_questions || !Array.isArray(r.question_types) || !r.question_types.length || r.question_types.some(k=>!['gt','lt','eq'].includes(k))) return {maximum:null,text:'规则字段不完整，请核对操作端；不按原版规则补记。'};
+  const kinds=r.question_types.map(k=>({gt:'大于',lt:'小于',eq:'等于'}[k])).join('、');
+  return {maximum:r.max_questions,text:`本局规则：最多 ${r.max_questions} 问 / 最多 ${r.max_lies} 次说谎；问法：${kinds}。${r.max_questions===0?'本局不提问，直接最终猜测。':''}`};
+}
+export function pureStrategyMock(module) {
+  const allowed=new Set(['strategy.decide','strategy.configured_rules.v1','strategy.v2_session.v1']);
+  return module?.runtime_mode==='mock' && Array.isArray(module.capabilities) && module.capabilities.includes('strategy.decide') && module.capabilities.every(cap=>allowed.has(cap));
 }

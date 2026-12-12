@@ -1,4 +1,4 @@
-import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight,motionPresentation,motionReenableEvent,acceptanceText,faultGuidance} from './model.mjs';
+import {labels,descriptions,questionText,pendingText,resultText,controlEvent,resetEvent,allowedControls,errors,recoveryDiagnostics,recoveryFailureVisible,diagnosticEventText,nextStep,preflight,motionPresentation,motionReenableEvent,acceptanceText,faultGuidance,gameRulesView} from './model.mjs';
 const $ = id => document.getElementById(id);
 let token = '', health = null, state = null, operator = null, viewing = null, archivedState = null;
 let busy = false, polling = false, connected = false, serverId = null, uncertain = null, noticeAt = 0;
@@ -62,7 +62,9 @@ function render() {
   setText('phase-description', viewing ? '正在浏览历史记录，操作按钮已停用。' : descriptions[phase] || '等待下一阶段。');
   setText('runtime-badge', display ? `${display.runtime_mode === 'robot' ? 'ROBOT · 真实设备' : 'MOCK · 模拟联调'}${viewing ? ' / 历史' : ''}` : '待开始');
   $('remaining').replaceChildren(document.createTextNode(String(display?.remaining_questions ?? '—')));
-  const total = document.createElement('small'); total.textContent = ' / 7'; $('remaining').append(total);
+  const rulesView=gameRulesView(display);
+  setText('game-rules',rulesView.text);
+  const total = document.createElement('small'); total.textContent = ` / ${rulesView.maximum ?? '—'}`; $('remaining').append(total);
   const history = Array.isArray(display?.history) ? display.history : [];
   setText('history-count', history.length ? `已确认 ${history.length} 次提问` : '尚无正式问答'); setText('question-total', history.length);
   const pending = pendingText(display?.pending);
@@ -184,7 +186,7 @@ async function mutation(action) {
     const mode = $('game-mode').value, runtime = $('runtime-mode').value;
     if (state && state.phase !== 'finished') { notice('当前仍有活动对局。','error'); return; }
     const missing = roles.filter(role => health.modules[role] !== 'ready');
-    const detail = `${labels.modes[mode]} / ${runtime.toUpperCase()}。${mode === 'player_hides' ? '开局不看牌，最后揭牌。' : '开局先让机器人识牌记住。'}${missing.length ? ` 当前 ${missing.join('、')} 尚未就绪，任务可能超时暂停。` : ''}`;
+    const detail = `原版 7 问 / 最多 1 次说谎。${labels.modes[mode]} / ${runtime.toUpperCase()}。${mode === 'player_hides' ? '开局不看牌，最后揭牌。' : '开局先让机器人识牌记住。'}${missing.length ? ` 当前 ${missing.join('、')} 尚未就绪，任务可能超时暂停。` : ''}`;
     if (!await confirmAction('创建新对局',detail)) return;
     if (!await refresh() || originalServer !== serverId || (state && state.phase !== 'finished')) { notice('确认期间服务或对局已变化，请重新核对。','warning'); return; }
     await sendAttempt({id,path:'/api/v1/games',body:JSON.stringify({protocol_version:'1.0',mode,runtime_mode:runtime}),headers:{'Idempotency-Key':id},serverId});

@@ -572,7 +572,7 @@ class ManagedCoordinator(DurableCoordinator):
             if s['remaining_questions'] == 0:
                 if 'rules' in s:
                     return '本局提问次数已用完，请提交你的最终猜测。'
-                return '七次问题问完啦，请提交你的最终猜测。'
+                return '本局提问次数用完啦，请提交你的最终猜测。'
             return '回来啦，轮到你提问！还剩%s次，直接说问题就好。' % s['remaining_questions']
         return super().resume_prompt()
 

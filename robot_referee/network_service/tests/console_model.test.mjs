@@ -136,3 +136,19 @@ test('speech and motion suggestions distinguish observations from unproven cause
  const d=faultGuidance(s,{...p,module:'D',command_type:'motion.execute',code:'ACTION_FAILED'},{});assert.match(d.action,/不足以判定/);assert.doesNotMatch(d.action,/不是 2/);
  const unknown=faultGuidance(s,{...p,code:'SOME_NEW_ERROR'},{});assert.match(unknown.title,/待排查/);
 });
+import {gameRulesView,pureStrategyMock} from '../web/console/model.mjs';
+test('configured rule view uses actual 0, 5, and 32 questions without V1 fallback',()=>{
+ for(const n of [0,5,32]) {
+  const view=gameRulesView({rules:{max_questions:n,max_lies:Math.min(2,n),question_types:['gt','eq']}});
+  assert.equal(view.maximum,n);assert.match(view.text,new RegExp(`最多 ${n} 问`));assert.match(view.text,/大于、等于/);
+ }
+ assert.equal(gameRulesView({}).maximum,7);assert.equal(gameRulesView(null).maximum,null);
+ assert.equal(gameRulesView({rules:{max_questions:'5'}}).maximum,null);
+});
+test('configured pure strategy D passes UI robot-mode preflight without allowing mock motion',()=>{
+ const d={instance_id:'d',runtime_mode:'mock',capabilities:['strategy.decide','strategy.configured_rules.v1','strategy.v2_session.v1'],active_command_ids:[]};
+ assert.equal(pureStrategyMock(d),true);assert.equal(pureStrategyMock({...d,capabilities:[...d.capabilities,'motion.execute']}),false);
+ const o={robot_enabled:true,motion_enabled:false,blocking_tasks:[],modules:{A:{instance_id:'a',runtime_mode:'robot',capabilities:['speech.say','speech.listen'],active_command_ids:[]},B:{instance_id:'b',runtime_mode:'robot',capabilities:['vision.capture','registration.confirm'],active_command_ids:[]},D:d}};
+ const check=preflight({state:null,operator:o,health:{modules:{A:'ready',B:'ready',D:'ready'}},connected:true,runtimeMode:'robot'});assert.equal(check.ready,true);
+ o.motion_enabled=true;assert.equal(preflight({state:null,operator:o,health:{modules:{A:'ready',B:'ready',D:'ready'}},connected:true,runtimeMode:'robot'}).ready,false);
+});

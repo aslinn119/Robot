@@ -25,10 +25,16 @@ def parser():
     p.add_argument('--enable-card-search', action='store_true')
     p.add_argument('--listen-seconds', type=int, default=30)
     p.add_argument('--journal-dir', type=Path)
+    p.add_argument('--enable-configurable-rules', action='store_true')
+    p.add_argument('--enable-v2-session', action='store_true')
     return p
 
 
 def settings(args, root=ROOT, base=BASE):
+    if args.enable_v2_session and not args.enable_configurable_rules:
+        raise ValueError('V2 session requires --enable-configurable-rules.')
+    if args.enable_configurable_rules and (args.port == 8780 or args.journal_dir is None):
+        raise ValueError('V2 candidate requires a separate port (e.g. --port 18781) and explicit --journal-dir.')
     if not 1 <= args.port <= 65535:
         raise ValueError('Port must be 1..65535.')
     if not 5 <= args.listen_seconds <= 120:
@@ -37,6 +43,10 @@ def settings(args, root=ROOT, base=BASE):
         raise ValueError('Visual attention requires profile robot-motion.')
     journal = args.journal_dir or Path(os.environ.get('ROBAN_JOURNAL_DIR') or ((base if base.is_dir() else root) / 'runtime/network_private'))
     journal = journal.expanduser().resolve()
+    if args.enable_configurable_rules:
+        for stable in ((base/'runtime/network_private').resolve(), (root/'runtime/network_private').resolve()):
+            if journal == stable or stable in journal.parents:
+                raise ValueError('V2 candidate must not reuse the V1 journal directory.')
     command = [sys.executable, '-u', str(root / 'tools/run_referee_server.py'), '--host', args.host,
                '--port', str(args.port), '--journal-dir', str(journal), '--listen-seconds', str(args.listen_seconds)]
     if args.profile != 'mock':
@@ -45,6 +55,8 @@ def settings(args, root=ROOT, base=BASE):
         command.extend(['--enable-motion', '--thinking-action', args.thinking_action])
     if args.enable_card_search:
         command.append('--enable-card-search')
+    if args.enable_configurable_rules:command.append('--enable-configurable-rules')
+    if args.enable_v2_session:command.append('--enable-v2-session')
     return journal, command
 
 
@@ -144,6 +156,7 @@ def main(argv=None):
     print('Python:', sys.executable)
     print('Token source:', os.environ.get('ROBAN_START_TOKEN_SOURCE', 'terminal environment'), '(values hidden)')
     print('Profile:', args.profile, '| thinking:', args.thinking_action, '| card search:', args.enable_card_search)
+    print('Configurable rules:', args.enable_configurable_rules, '| V2 session:', args.enable_v2_session)
     print('Journal:', result['journal'])
     print('Console: http://<robot-IP>:%s/console/' % args.port)
     print('Startup checks passed; A/B/D readiness and device quality are checked separately.')

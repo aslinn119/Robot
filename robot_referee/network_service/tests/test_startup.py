@@ -143,5 +143,18 @@ class StartupTests(unittest.TestCase):
             for secret in list(TOKENS.values()) + ['hidden-token-file-output']:
                 self.assertNotIn(secret, output)
 
+    def test_v2_flags_forwarded_only_with_isolated_port_and_journal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base=Path(temp)/'stable';base.mkdir()
+            journal=Path(temp)/'candidate'
+            args=self.args('--profile','robot','--port','18781','--journal-dir',str(journal),'--enable-configurable-rules','--enable-v2-session')
+            selected,command=launcher.settings(args,ROOT,base)
+            self.assertEqual(selected,journal.resolve())
+            self.assertIn('--enable-configurable-rules',command);self.assertIn('--enable-v2-session',command)
+            self.assertNotIn('--enable-motion',command)
+            for options in [('--enable-v2-session',),('--enable-configurable-rules',),('--enable-configurable-rules','--port','18781'),('--enable-configurable-rules','--port','18781','--journal-dir',str(base/'runtime/network_private'))]:
+                with self.subTest(options=options),self.assertRaises(ValueError):
+                    launcher.settings(self.args(*options),ROOT,base)
+
 if __name__ == '__main__':
     unittest.main()
