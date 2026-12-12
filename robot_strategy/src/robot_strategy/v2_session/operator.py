@@ -39,11 +39,21 @@ class Review:
 
     @property
     def summary(self):
-        return OUTCOMES.get(self.result.get('outcome'), '本局已结算')
+        outcome = self.result.get('outcome')
+        reason = self.result.get('reason_code')
+        if self.result.get('revealed_number') is None:
+            if outcome in ('exited', 'interrupted'):
+                return OUTCOMES[outcome] + '，牌面未核验'
+            return '本局已结束，牌面未核验'
+        if outcome == 'invalid' and reason == 'EXCESS_LIES':
+            return '本局因超额说谎无效'
+        return OUTCOMES.get(outcome, '本局已结算')
 
     def speech(self):
         # 先保留最重要的本局解释，限制一次 TTS 的文本长度。
         lines = self.observations[:1] or [self.summary + '。']
+        if self.observations and self.result.get('revealed_number') is None:
+            lines.insert(0, self.summary + '。')
         if self.recommendation and self.recommendation['changed']:
             prompt = self.recommendation['text']
             if len(lines[0]) + len(prompt) > 120:

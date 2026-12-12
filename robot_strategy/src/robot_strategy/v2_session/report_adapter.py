@@ -44,7 +44,9 @@ def adapt_report(report: dict) -> dict:
         return None
     game = report.get("game") if isinstance(report.get("game"), dict) else {}
     summary = report.get("summary") if isinstance(report.get("summary"), dict) else {}
-    result = report.get("result") if isinstance(report.get("result"), dict) else {}
+    phase = game.get("phase")
+    result = report.get("result")
+    result = result if phase == "finished" and isinstance(result, dict) else {}
     history = report.get("history")
     if not isinstance(history, list):
         history = []
@@ -59,18 +61,25 @@ def adapt_report(report: dict) -> dict:
     if not isinstance(questions_used, int) or not 0 <= questions_used <= max_questions:
         questions_used = len(history)
 
-    lie_rounds = result.get("lie_rounds")
-    lie_rounds = sorted(set(int(n) for n in lie_rounds if isinstance(n, int))) \
-        if isinstance(lie_rounds, list) else []
+    final_submission = game.get("final_submission")
+    if type(final_submission) is not int or not 1 <= final_submission <= 10:
+        final_submission = None
+    revealed = result.get("revealed_number")
+    if type(revealed) is not int or not 1 <= revealed <= 10:
+        revealed = None
     lie_count = result.get("lie_count")
-    if not isinstance(lie_count, int):
-        lie_count = len(lie_rounds)
+    lie_rounds = result.get("lie_rounds")
+    # 未核验的 null/[] 与已核验的 0/[] 含义不同。
+    if (revealed is None or type(lie_count) is not int or not isinstance(lie_rounds, list)
+            or any(type(n) is not int or not 1 <= n <= len(history) for n in lie_rounds)
+            or lie_count != len(lie_rounds) or len(set(lie_rounds)) != lie_count):
+        lie_count, lie_rounds = None, []
 
     return dict(
         game_id=game.get("game_id"),
         mode=mode,
-        phase=game.get("phase", "finished"),
-        final_submission=game.get("final_submission"),
+        phase=phase,
+        final_submission=final_submission,
         history=history,
         # 复盘组件兼容字段
         result=dict(result),
@@ -89,7 +98,8 @@ def adapt_report(report: dict) -> dict:
         ended_at=game.get("ended_at"),
         outcome=result.get("outcome"),
         reason_code=result.get("reason_code"),
-        revealed_number=result.get("revealed_number"),
+        revealed_number=revealed,
+        verified=final_submission is not None and revealed is not None and lie_count is not None,
         lie_count=lie_count,
         lie_rounds=lie_rounds,
     )
@@ -121,6 +131,7 @@ def to_record(adapted: dict) -> dict:
         final_submission=adapted.get("final_submission"),
         outcome=adapted.get("outcome"),
         reason_code=adapted.get("reason_code"),
+        verified=adapted.get("verified", True),
         lie_count=adapted.get("lie_count"),
         lie_rounds=list(adapted.get("lie_rounds") or []),
         questions_used=adapted.get("questions_used"),

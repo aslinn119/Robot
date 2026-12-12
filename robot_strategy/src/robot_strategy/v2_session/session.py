@@ -16,7 +16,9 @@ NORMAL_OUTCOMES = ("guesser_win", "hider_win")  # 正常胜负局；invalid/exit
 
 def is_normal_record(record):
     """是否正常胜负局（可作为玩家实力/画像样本）；异常局、注入局、超额说谎局返回 False。"""
-    return isinstance(record, dict) and record.get("outcome") in NORMAL_OUTCOMES
+    # 旧版已存的正式胜负记录没有 verified 字段。
+    return (isinstance(record, dict) and record.get("outcome") in NORMAL_OUTCOMES
+            and record.get("verified", True) is True)
 
 
 class PlayerSession:

@@ -99,9 +99,12 @@
     "src/vendor_d/configured_rules.py": "56e87ea60985b835aa3133d5997569ec976a8a315af14c9f1fff9c294f61c409",
     "src/vendor_d/configured_strategy.py": "0eff9d5b2eed1660496f45b49eede4d3d55d586d992448b0a2f6b4ded9e5d474",
     "docs/C_V2_ADAPTATION_20261212.md": "79d470fed1f01cd3b0deb0c5bc7dae26da69fa41a5d4db83cff9cdcff4cecb7d",
-    "tools/open_configured_game.py": "dfcd8bdda7e1d2c1b7b4a87392a00bb9fd132eab92bb7a28789234b54296b0e8",
+    "tools/open_configured_game.py": "b84a75e34eb9dc582d04679805e025a19256af9053ccd84cb5225a80ac388c20",
     "tests/test_configured_cli.py": "8a7ab60182e750cd04ebeb88e6c9580d7e99de2104154e692170b9d14cf6c821",
     "tools/run_v2_boundary_acceptance.py": "10e199515d3807c131b9b9746046c0083e0d2e2d9d29b8d0a633156cbed461c8",
-    "docs/V2_BOUNDARY_ACCEPTANCE.md": "a1fc7a136b840017bea615ba90fd7f943ea8149989746f9884731d244900d272"
+    "docs/V2_BOUNDARY_ACCEPTANCE.md": "a1fc7a136b840017bea615ba90fd7f943ea8149989746f9884731d244900d272",
+    "tests/test_v2_review_facts.py": "66d5727d8e0ba8c051ff1101ea2f3acb702802d6e9a1698f4fa87df688987cb6",
+    "tests/test_v2_session_integration.py": "d9723d840f64d304e1b28fbda81c9ab91e4b3fff2e356c9c43e85bf3f71e84b9",
+    "docs/C_D_V2_JOINT_20261212.md": "c23ee7715a4b1c5cf73a1a1a92bc579c9daf7329f2ecf5eedfe66abd3cba7241"
   }
 }

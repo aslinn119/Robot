@@ -23,6 +23,7 @@ def unique_fields(pairs):
 
 
 def main():
+    instance_id = uuid4().hex
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server', required=True, help='候选 C 地址')
     parser.add_argument('--rule', required=True, type=Path, help='已与玩家核对的规则 JSON')
@@ -48,14 +49,14 @@ def main():
         if not accepted:
             print('开局已取消。')
             return 0
-    instance_id = uuid4().hex
     key = args.idempotency_key or uuid4().hex
     print('开局请求 ID：' + key)
     payload = dict(protocol_version='1.0', mode=rules.mode, runtime_mode=args.runtime_mode,
                    rules=rules.document())
     request = Request(args.server.rstrip('/') + '/api/v1/games', json.dumps(payload).encode('utf-8'),
-                      {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json',
-                       'Idempotency-Key': key, 'X-Roban-Instance': instance_id})
+                      {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json; charset=utf-8',
+                       'X-Roban-Instance': instance_id,
+                       'Idempotency-Key': key})
     try:
         with urlopen(request, timeout=5) as response:
             print(json.dumps(json.load(response), ensure_ascii=False, indent=2))
