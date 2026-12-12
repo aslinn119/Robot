@@ -29,6 +29,8 @@ def _rounds_zh(rounds):
 
 def _player_won(adapted):
     outcome = adapted.get("outcome")
+    if outcome not in ("guesser_win", "hider_win") or not adapted.get("verified"):
+        return None
     if adapted.get("mode") == "robot_hides":
         return outcome == "guesser_win"
     return outcome == "hider_win"
@@ -81,30 +83,32 @@ def _submission(adapted, replay):
             c0_unique_round = s["round"]
         if still_unique_round is None and len(s["still_possible"]) == 1:
             still_unique_round = s["round"]
-    last = steps[-1] if steps else None
+    guess = adapted.get("final_submission")
+    submitted = guess is not None
+    last = steps[-1] if steps and submitted else None
     c0_at_submit = len(last["consistent_0"]) if last else None
     cand_at_submit = len(last["still_possible"]) if last else None
     questions_used = adapted.get("questions_used") or 0
     max_questions = adapted.get("max_questions") or 0
     revealed = adapted.get("revealed_number")
-    guess = adapted.get("final_submission")
     return dict(
         questions_used=questions_used, max_questions=max_questions,
         remaining=adapted.get("remaining_questions"),
-        early=(questions_used < max_questions),
+        early=submitted and questions_used < max_questions,
         candidates_at_submit=cand_at_submit,           # 合法候选（≤max_lies）
         consistent0_at_submit=c0_at_submit,            # 完全一致候选（零矛盾，仅参考）
         unique_at_submit=(cand_at_submit == 1),        # 唯一性以合法候选为准
         consistent0_unique_round=c0_unique_round,
         still_unique_round=still_unique_round,         # 合法候选唯一化的轮次
-        could_have_submitted_earlier=(still_unique_round is not None
+        could_have_submitted_earlier=(submitted and still_unique_round is not None
                                       and still_unique_round < questions_used),
-        guess_correct=(revealed is not None and guess == revealed),
+        guess_correct=(guess == revealed) if submitted and revealed is not None else None,
     )
 
 
-def _deception(adapted):
-    if adapted.get("mode") != "player_hides":
+def _deception(adapted, replay):
+    if (adapted.get("mode") != "player_hides" or not replay["revealed_public"]
+            or adapted.get("lie_count") is None or replay["lie_mismatch"] or not replay["steps"]):
         return None
     lie_rounds = adapted.get("lie_rounds") or []
     questions_used = adapted.get("questions_used") or 0
@@ -133,7 +137,7 @@ def analyze_game(adapted):
     same_repeat = [r for r in repeats if not r["answers_differ"]]
     style = _style(adapted, replay)
     sub = _submission(adapted, replay)
-    deception = _deception(adapted)
+    deception = _deception(adapted, replay)
     player_won = _player_won(adapted)
     mode = adapted.get("mode")
     revealed = adapted.get("revealed_number")
@@ -142,7 +146,7 @@ def analyze_game(adapted):
     # 角色代词：猜牌方（提问/提交/猜）与藏牌方（回答/撒谎）
     g = "你" if mode == "robot_hides" else "我"   # 猜牌方
     h = "我" if mode == "robot_hides" else "你"   # 藏牌方
-    guesser_failed = (adapted.get("outcome") == "hider_win")  # 猜牌方猜错
+    guesser_failed = adapted.get("outcome") == "hider_win" and sub["guess_correct"] is False
     obs = []
 
     # 1) 重复提问与核谎（猜牌方提问；矛盾 = 强证据，优先）
@@ -168,7 +172,7 @@ def analyze_game(adapted):
         if deception["lied"]:
             first = deception["lie_rounds"][0]
             obs.append(_obs(
-                "原来你第%d问就说谎了！那时候我还没排除多少数字，不过后面的回答逐渐暴露了矛盾。" % first,
+                "揭牌后核对发现，你在第%d问用了说谎机会。" % first,
                 "deception", "fact", lie_rounds=deception["lie_rounds"]))
             if deception["early"]:
                 obs.append(_obs("你的谎用得很早。", "deception", "fact"))
@@ -178,20 +182,22 @@ def analyze_game(adapted):
     # 4) 提交时机（猜牌方提交）
     if sub["could_have_submitted_earlier"]:
         obs.append(_obs(
-            "其实第%d问之后答案才唯一确定，后面%s又确认了几次。" % (sub["still_unique_round"], g),
+            "按约定谎额，第%d问后只剩一个候选，后面%s又确认了几次。" % (sub["still_unique_round"], g),
             "submission_timing", "fact", unique_round=sub["still_unique_round"]))
     if sub["early"]:
-        obs.append(_obs("%s没有问完规定的次数，在第%d问后就提交了。" % (g, sub["questions_used"]),
-                        "submission_timing", "fact"))
+        text = ("%s没有问完规定的次数，在第%d问后就提交了。" % (g, sub["questions_used"])
+                if sub["questions_used"] else "%s没有提问，直接提交了猜测。" % g)
+        obs.append(_obs(text, "submission_timing", "fact"))
 
     # 5) 超额说谎（异常局，优先）或 失败原因（猜牌方猜错）
-    if adapted.get("outcome") == "invalid" and adapted.get("reason_code") == "EXCESS_LIES":
-        lie_rounds = adapted.get("lie_rounds") or []
+    if (adapted.get("outcome") == "invalid" and adapted.get("reason_code") == "EXCESS_LIES"
+            and adapted.get("verified") and adapted["lie_count"] > max_lies and not replay["lie_mismatch"]):
+        lie_rounds = adapted["lie_rounds"]
         rounds_zh = _rounds_zh(lie_rounds)
         obs.append(_obs(
-            "原来你的数字是%d！不过你在%s都说了谎，超过了我们约定的%d次。"
-            "按照%d谎规则推理时，数字%d已经被排除了，所以我最后猜的是%d。这局不能算作正常胜负啦。"
-            % (revealed, rounds_zh, max_lies, max_lies, revealed, guess),
+            "%s藏的数字是%d。%s在%s说了谎，超过了我们约定的%d次。"
+            "按约定额度推理时，数字%d已经被排除，%s最终提交的是%d。这局不能算作正常胜负。"
+            % (h, revealed, h, rounds_zh, max_lies, revealed, g, guess),
             "excess_lies", "fact", lie_rounds=lie_rounds, max_lies=max_lies))
     elif guesser_failed:
         if contrad and not sub["unique_at_submit"]:

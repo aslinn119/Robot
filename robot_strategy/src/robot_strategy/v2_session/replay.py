@@ -103,7 +103,7 @@ def build_replay(state):
         liar=hider,  # 藏牌方才是可能撒谎的一方
         max_lies=max_lies,
         finished=finished, revealed_public=revealed_public, revealed_number=revealed,
-        lie_rounds=lie_rounds if lie_rounds is not None else computed_lies,
+        lie_rounds=(lie_rounds if lie_rounds is not None else computed_lies) if revealed_public else None,
         lie_rounds_verified=(lie_mismatch is None) if (finished and revealed is not None and lie_rounds is not None) else None,
         lie_mismatch=lie_mismatch, final_submission=final_submission,
         outcome=(result.get('outcome') if result else None),
@@ -121,7 +121,7 @@ def render_replay(state):
     lines.append('# 对局复盘')
     lines.append('')
     lines.append('- 玩法：%s（%s藏牌、%s猜牌）' % (r['mode'], r['hider'], r['guesser']))
-    lines.append('- 撒谎方：%s（只有藏牌方会撒谎，本局最多 %d 次）' % (r['liar'], r['max_lies']))
+    lines.append('- 约定谎额：藏牌方%s最多说谎 %d 次' % (r['liar'], r['max_lies']))
     lines.append('- 状态：%s' % ('已结束' if r['finished'] else '进行中'))
     if r['finished']:
         lines.append('- 结果：%s（%s）' % (r['outcome'], r['reason_code']))

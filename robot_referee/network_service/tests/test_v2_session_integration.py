@@ -167,6 +167,22 @@ class V2SessionIntegration(unittest.TestCase):
         reopened.change_player(clear=True)
         self.assertEqual(len(reopened.memory.records(prior)), 6)
 
+        self.open_game(lab, reopened, Rules('player_hides', 4, 0, COMPARISONS))
+        lab.prompt()
+        lab.prompt()
+        lab.input('answer', answer=True)
+        lab.control('exit')
+        lab.prompt()
+        exited = reopened.collect(details=True)
+        self.assertEqual(exited.result['outcome'], 'exited')
+        self.assertEqual(len(reopened.memory.records(reopened.player_id)[0]['history']), 1)
+        self.assertIn('最终提交：未锁定', exited.details)
+        recap = self.speak(lab, reopened, exited)
+        self.assertIn('已退出，牌面未核验', recap)
+        self.assertNotIn('实话', recap)
+        self.assertNotIn('提交', recap)
+        self.assertEqual(reopened.memory.normal_records(reopened.player_id), [])
+
         for basic in (None, Rules('robot_hides', 4, 0, COMPARISONS)):
             data = dict(protocol_version='1.0', mode='robot_hides', runtime_mode='mock')
             if basic:

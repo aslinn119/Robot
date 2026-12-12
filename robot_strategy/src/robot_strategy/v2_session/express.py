@@ -36,13 +36,11 @@ def compose_expressions(player_id, profile, trigger, nickname=None):
         return out
 
     if trigger == 'review':
-        if h['n'] >= 1:
-            lied = h['lie_count_dist'].get(0, 0)  # 0 谎的局数
-            used = h['n'] - lied if h['lie_rate'] is not None else None
-            if h['lie_rate'] is not None:
-                m = h['n'] - h['lie_count_dist'].get(0, 0)
-                out.append(_expr('你藏牌的 %d 局里，有 %d 局用掉了说谎机会。' % (h['n'], m),
-                                 trigger, 'fact', 'hider.lie_count', m, n=h['n']))
+        verified = sum(h['lie_count_dist'].values())
+        if verified:
+            used = verified - h['lie_count_dist'].get(0, 0)
+            out.append(_expr('你此前藏牌且已核验的 %d 局里，有 %d 局用了说谎机会。' % (verified, used),
+                             trigger, 'fact', 'hider.lie_count', used, n=verified))
         if h['sufficient'] and h['early_lie_rate'] is not None and h['early_lie_rate'] >= 0.6:
             out.append(_expr('而且你通常很早就把谎用掉了。', trigger, 'fact',
                              'hider.early_lie_rate', h['early_lie_rate'], n=h['n']))
