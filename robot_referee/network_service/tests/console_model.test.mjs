@@ -169,3 +169,12 @@ test('V2 session next actor tracks recap and confirmation without asserting diff
  const finished=v2SessionView(state,op);assert.match(finished.text,/实际开局为准/);assert.doesNotMatch(finished.text,/已接受|已增加难度/);
  op.session_overview.phase='next_confirm_unknown';op.session_overview.task.status='unknown';assert.match(v2SessionView(state,op).text,/执行状态未知/);assert.match(v2SessionView(state,op).step.owner,/A/);
 });
+test('recovery accepts configured pure strategy D while still requiring real A/B modes',()=>{
+ const state={game_id:'g',input_epoch:1,phase:'paused',paused:true,runtime_mode:'robot'};
+ const op={robot_enabled:true,motion_enabled:false,blocking_tasks:[],modules:{A:{instance_id:'a',runtime_mode:'robot',capabilities:['speech.say','speech.listen'],active_command_ids:[]},B:{instance_id:'b',runtime_mode:'robot',capabilities:['vision.capture','registration.confirm'],active_command_ids:[]},D:{instance_id:'d',runtime_mode:'mock',capabilities:['strategy.decide','strategy.configured_rules.v1','strategy.v2_session.v1'],active_command_ids:[]}}};
+ const health={modules:{A:'ready',B:'ready',D:'ready'}};
+ assert.equal(recoveryDiagnostics(state,op,health).items.some(x=>/D 运行模式/.test(x.text)),false);
+ op.motion_enabled=true;assert.equal(recoveryDiagnostics(state,op,health).items.some(x=>/D 运行模式/.test(x.text)),true);
+ op.motion_enabled=false;
+ op.modules.D.capabilities.push('motion.execute');assert.equal(recoveryDiagnostics(state,op,health).items.some(x=>/D 运行模式/.test(x.text)),true);
+});

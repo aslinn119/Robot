@@ -61,7 +61,7 @@ export function recoveryDiagnostics(state, operator, health, connected = true) {
         unknown ? '请对应成员检查原任务并补报终态；无法补报时，先停止旧进程、人工核对设备空闲，再复位对应模块。' : '等待模块回报完成、失败或取消。不要重复点击恢复；模块 ready 不能代替任务终态。');
     }
     if (state.runtime_mode === 'robot' && !operator.robot_enabled) add('当前裁判未开放真实设备模式。','先协调结束当前任务，再由 C 检查启动配置。');
-    const needed = {A:['speech.say','speech.listen'],B:['vision.capture','registration.confirm'],D:['strategy.decide']};
+    const needed = {A:['speech.say','speech.listen'],B:['vision.capture','registration.confirm'],D:operator.motion_enabled?['strategy.decide','motion.execute']:['strategy.decide']};
     for (const role of ['A','B','D']) {
       const m = operator.modules?.[role];
       const status = health?.modules?.[role] ?? m?.module_status ?? 'offline';
@@ -72,7 +72,7 @@ export function recoveryDiagnostics(state, operator, health, connected = true) {
       }
       if (required && (status !== 'ready' || m.active_command_ids?.length)) add(`${role} 模块尚未就绪或仍上报活动任务。`,'等待该模块结束任务并更新心跳；不要把任务直接标为完成。');
       if (required && needed[role].some(c => !m.capabilities?.includes(c))) add(`${role} 缺少本轮必要能力。`,'请该成员核对客户端能力配置。');
-      if (required && ((role !== 'D' && m.runtime_mode !== 'robot') || (role === 'D' && m.runtime_mode === 'mock' && (m.capabilities?.length !== 1 || m.capabilities[0] !== 'strategy.decide')))) add(`${role} 运行模式与真实设备对局不匹配。`,'A/B 需 robot；D 只有纯策略客户端可以使用 mock。');
+      if (required && ((role !== 'D' && m.runtime_mode !== 'robot') || (role === 'D' && m.runtime_mode !== 'robot' && (operator.motion_enabled || !pureStrategyMock(m))))) add(`${role} 运行模式与真实设备对局不匹配。`,'A/B 需 robot；D 只有纯策略客户端可以使用 mock。');
     }
   }
   if (state.resume_wait_error) add(`上次等待恢复已停止：${errors[state.resume_wait_error] || state.resume_wait_error}`,'处理异常后重新点击恢复；当前仍保持暂停。');

@@ -39,10 +39,10 @@
     "src/network_v1/console.py": "d06209b08640af30ddcd5876dfe2389b6545d533fb2be4c29dd93ebdd8f90a0f",
     "web/console/index.html": "9cbcd353444b2f8249bf00cd3072ab2e91ffb81cfd07256c2997bb072feba448",
     "web/console/style.css": "960b0446451a1b9bf67e475497614c303c269f54d02191b6cecd95838283743a",
-    "web/console/model.mjs": "e0cf037fb651ed614dfd8f2264f8aa8243da63e43eddf69a9596a25c0927fece",
+    "web/console/model.mjs": "3c9687512264a040140026e4f2d4627da6f3837e2fa059c0fe3873555548366f",
     "web/console/app.mjs": "6732b672f86eabf5c4f03f2685b188ab5dd7070faf727470725e9bb29f3b3c88",
     "tests/test_console.py": "aaf0a4ed535c46c8ba0ffb4ca4403f37f6319962c421304752858f4c1e5c4856",
-    "tests/console_model.test.mjs": "12d6c129637cba689662c379d23b13a7fba1912022ebccf14fddabba41e6e525",
+    "tests/console_model.test.mjs": "d7d8a3c91913f5a46e2427d0860ecb755b38f572e21a67fcf96ec4d2a80f9f4f",
     "docs/REFEREE_CONSOLE.md": "55bd5fbc8be19d96952306768f2531103de4ff2d102e4c1a728a79ead66ea128",
     "src/network_v1/reports.py": "d62dc768d3c5a671a58a1b9b4a617491be9c9853bbfb2c90c19f209e13feca82",
     "tests/test_reports.py": "7ccbf6d9e91144e7af028e08b75b1bbf6b4a60b138cd6de966fbb35053f0a61e",
@@ -107,6 +107,7 @@
     "tests/test_v2_session_integration.py": "d9723d840f64d304e1b28fbda81c9ab91e4b3fff2e356c9c43e85bf3f71e84b9",
     "docs/C_D_V2_JOINT_20261212.md": "45b250e686c5ed080bafb02b2e0ff88da5b704e681f5deca3741563516e135c6",
     "tests/test_session_overview.py": "820bdd1242e9bd82d065f26c8caafddc12b9af1b10ce89499265f216eb101ec2",
-    "docs/V2_SESSION_STATUS.md": "1389aee60a5431850f83d7e28372a842c0edaed819a7bbfa4012f669243f508b"
+    "docs/V2_SESSION_STATUS.md": "1389aee60a5431850f83d7e28372a842c0edaed819a7bbfa4012f669243f508b",
+    "docs/V2_RECOVERY_MODE_FIX.md": "5fd261cd20b91e5b4777f7638669c338c84d03bd50bceb81de0721264db7ded3"
   }
 }
