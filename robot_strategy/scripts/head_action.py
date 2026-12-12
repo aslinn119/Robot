@@ -8,7 +8,13 @@ import threading
 import queue
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from robot_strategy.head_motion import trajectory
+from robot_strategy.head_motion import HEAD_ACTIONS, segments
+
+
+def plan(args, start):
+    return list(segments(args.action, start, args.amplitude, args.seconds,
+                         lively=getattr(args, 'lively', False),
+                         card_target=getattr(args, 'card_target', None)))
 
 
 def bounded(call, *args):
@@ -55,7 +61,8 @@ def execute(args):
         return values[20:22]
     check()
     start = read_head()
-    points = trajectory(args.action, start, args.amplitude, args.seconds)
+    paths = plan(args, start)
+    target = paths[-1][-1]
     publisher = rospy.Publisher(prefix + 'HeadPosition', JointControlPoint, queue_size=2)
     deadline = time.monotonic() + 3
     while publisher.get_num_connections() == 0:
@@ -68,41 +75,39 @@ def execute(args):
         raise RuntimeError('头部缓存正在变化，请先停用其他头部控制')
     check()
     print(json.dumps({'status': 'started', 'action': args.action, 'start_cache': start,
-                      'target_cache': points[-1]}, ensure_ascii=False), flush=True)
+                      'target_cache': target, 'executor_start_ms': time.time_ns() // 1_000_000},
+                     ensure_ascii=False), flush=True)
     started = time.monotonic()
-    deadline = started + len(points) / 50 + 12
+    deadline = started + sum(map(len, paths)) / 50 + 12
     feedback = []
-    segments = {'nod': 2, 'shake': 3, 'center': 1}[args.action]
-    segment_frames = len(points) // segments
     try:
-        for i, point in enumerate(points):
-            if rospy.is_shutdown() or time.monotonic() > deadline:
-                raise TimeoutError('动作被中断或超时')
-            if i % 25 == 0:
-                check(allow_running=True)
-            publisher.publish(JointControlPoint(positions=list(point), mainControlID=2))
-            time.sleep(.02)
-            if (i + 1) % segment_frames == 0:
-                # 每个转折点都检查缓存，不能只凭最终回到零判断整个动作执行过。
-                waypoint_deadline = min(deadline, time.monotonic() + 2)
-                while time.monotonic() < waypoint_deadline:
+        for number, points in enumerate(paths, 1):
+            for i, point in enumerate(points):
+                if rospy.is_shutdown() or time.monotonic() > deadline:
+                    raise TimeoutError('动作被中断或超时')
+                if i % 25 == 0:
                     check(allow_running=True)
-                    cache = read_head()
-                    if all(abs(a-b) < .2 for a,b in zip(cache, point)):
-                        entry = {'segment': (i+1)//segment_frames,
-                                 'target': list(point), 'cache': cache}
-                        feedback.append(entry)
-                        print(json.dumps(dict(entry, status='waypoint_cache_reached'),
-                                         ensure_ascii=False), flush=True)
-                        break
-                    time.sleep(.05)
-                else:
-                    raise TimeoutError('中间目标角未得到指令缓存确认')
+                publisher.publish(JointControlPoint(positions=list(point), mainControlID=2))
+                time.sleep(.02)
+            # 逐段记录转折点，保留动作辨识度的核查依据。
+            waypoint_deadline = min(deadline, time.monotonic() + 2)
+            while time.monotonic() < waypoint_deadline:
+                check(allow_running=True)
+                cache = read_head()
+                if all(abs(a - b) < .2 for a, b in zip(cache, points[-1])):
+                    entry = {'segment': number, 'target': list(points[-1]), 'cache': cache}
+                    feedback.append(entry)
+                    print(json.dumps(dict(entry, status='waypoint_cache_reached'),
+                                     ensure_ascii=False), flush=True)
+                    break
+                time.sleep(.05)
+            else:
+                raise TimeoutError('中间目标角未得到指令缓存确认')
         stable = 0
         while time.monotonic() < deadline:
             current = check(allow_running=True)
             final = read_head()
-            matched = all(abs(a - b) < .2 for a, b in zip(final, points[-1]))
+            matched = all(abs(a - b) < .2 for a, b in zip(final, target))
             stable = stable + 1 if current.data == 'pause' and matched else 0
             if stable >= 3:
                 return {'status': 'controller_completed', 'action': args.action,
@@ -119,23 +124,32 @@ def execute(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('nod', 'shake', 'center'))
+    parser.add_argument('action', choices=HEAD_ACTIONS)
     parser.add_argument('--amplitude', type=float, default=None,
-                        help='点头默认 10 度；摇头默认左右各 12 度')
+                        help='点头默认 15 度；摇头默认左右各 20 度')
     # 暂定测试值：正式交互须与 A 按台词和播报开始/结束反馈协调。
-    parser.add_argument('--seconds', type=float, default=1.,
-                        help='普通动作每段暂定 1 秒，后续须与语言协调；回正另行限速')
+    parser.add_argument('--seconds', type=float, default=0.7,
+                        help='普通动作每段 0.7 秒（更快更明显），后续须与语言协调；回正另行限速')
+    parser.add_argument('--lively', action='store_true', help='点头、摇头使用待实机对照的短节拍')
+    parser.add_argument('--card-target', nargs=2, type=float, metavar=('YAW', 'PITCH'),
+                        help='看牌动作的绝对目标角，需现场标定')
     parser.add_argument('--run', action='store_true')
     args = parser.parse_args()
     if args.amplitude is None:
-        args.amplitude = 12. if args.action == 'shake' else 10.
+        args.amplitude = 20. if args.action == 'shake' else 15.
     try:
-        points = trajectory(args.action, [0., 0.], args.amplitude, args.seconds)
-        result = execute(args) if args.run else {
-            'status': 'preview_only', 'action': args.action, 'frames': len(points),
-            'duration_nominal': len(points) / 50, 'amplitude': args.amplitude,
-            'seconds_per_segment': args.seconds,
-            'note': '预览假设起始角为零；--run 读取实际缓存重新规划'}
+        if args.run:
+            result = execute(args)
+        else:
+            paths = plan(args, (0., 0.))
+            total = sum(map(len, paths))
+            result = {'status': 'preview_only', 'trajectory_checked': True,
+                      'action': args.action, 'frames': total,
+                      'duration_nominal': total / 50, 'seconds_by_segment': [len(path) / 50 for path in paths],
+                      'waypoints': [path[-1] for path in paths],
+                      'note': '预览从零角开始，--run 按实际缓存重新规划'}
+            if args.action in ('nod', 'shake') and not args.lively:
+                result.update(amplitude=args.amplitude, seconds_per_segment=args.seconds)
         print(json.dumps(result, ensure_ascii=False), flush=True)
         return 0
     except (Exception, KeyboardInterrupt) as exc:
