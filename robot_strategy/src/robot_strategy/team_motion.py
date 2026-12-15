@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from .gaze_runner import ACTION_BUDGET, RETURN_RESERVE
+from .gaze_runner import ACTION_BUDGET, RETURN_RESERVE, DEFAULT_BACKEND
 from .team_agent import MotionUncertain, RefereeError, failure, log, result
 
 
@@ -22,7 +22,7 @@ def gaze_unknown(message):
 
 class MotionHandler:
     def __init__(self, client, mode, script, *, lively=False, card_target=None,
-                 result_style='head', person_gaze=False, stop=None,
+                 result_style='head', person_gaze=False, stop=None, gaze_backend=DEFAULT_BACKEND,
                  nod_amplitude=None, shake_amplitude=None, answer_segment_seconds=None):
         self.client = client
         self.mode = mode
@@ -31,6 +31,7 @@ class MotionHandler:
         self.card_target = card_target
         self.result_style = result_style
         self.person_gaze = person_gaze
+        self.gaze_backend = gaze_backend
         self.stop = stop
         self.nod_amplitude = nod_amplitude
         self.shake_amplitude = shake_amplitude
@@ -132,7 +133,7 @@ class MotionHandler:
             return gaze_unknown('注视未启动，没有足够时间核验安全停姿')
         try:
             process = self.launch(self.script.with_name('gaze_action.py'), action,
-                                  ['--max-seconds', str(budget)])
+                                  ['--max-seconds', str(budget), '--gaze-backend', self.gaze_backend])
         except OSError:
             return gaze_unknown('无法启动注视脚本，未核验 BodyHub 停姿')
 

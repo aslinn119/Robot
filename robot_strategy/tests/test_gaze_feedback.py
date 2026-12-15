@@ -115,3 +115,25 @@ class FeedbackLoopTest(unittest.TestCase):
 
         with self.assertRaises(TimeoutError):
             self.run_loop(freeze)
+
+
+class FaceContractTest(unittest.TestCase):
+    def test_vendor_result(self):
+        from types import SimpleNamespace
+        import time
+        reader = gaze.FaceReader.__new__(gaze.FaceReader)
+        for raw, expected in [((231.5, 102.5, 28561.), (463., 205.)),
+                              ((160., 120., 0.), None)]:
+            reader.proxy = lambda: SimpleNamespace(result=raw)
+            self.assertEqual(reader.read(time.monotonic()+2), expected)
+            self.assertEqual(reader.last_detection, raw)
+        for raw in (None, [1], [320, 120, 1], [1, math.nan, 3], [1, 2, 0]):
+            with self.assertRaises(gaze.FaceUnavailable):
+                gaze.parse_face_response(raw)
+
+    def test_timeout_is_not_empty(self):
+        reader = gaze.FaceReader.__new__(gaze.FaceReader)
+        reader.proxy = object()
+        with patch.object(gaze, 'bounded', side_effect=TimeoutError):
+            with self.assertRaisesRegex(gaze.FaceUnavailable, 'RPC_TIMEOUT'):
+                reader.read(math.inf)

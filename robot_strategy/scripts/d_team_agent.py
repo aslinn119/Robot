@@ -12,6 +12,7 @@ sys.path.insert(0, str(SCRIPTS.parent / 'src'))
 from robot_strategy.team_agent import DAgent, RefereeClient, RefereeError, log
 from robot_strategy.team_motion import MotionHandler
 from robot_strategy.bodyhub_session import BodyHubSession
+from robot_strategy.gaze_runner import BACKENDS, DEFAULT_BACKEND
 
 
 def main():
@@ -24,6 +25,8 @@ def main():
     parser.add_argument('--v2-session', action='store_true', help='执行增强会话按匿名玩家画像选定的策略')
     parser.add_argument('--enable-person-gaze', action='store_true',
                         help='声明人脸注视能力，供启用该调度的 C 调用')
+    parser.add_argument('--gaze-backend', choices=BACKENDS, default=DEFAULT_BACKEND,
+                        help='注视检测器，默认 hog320，仅启用注视时使用')
     parser.add_argument('--nod-amplitude', type=float, help='标准点头幅度，原默认 10 度')
     parser.add_argument('--shake-amplitude', type=float, help='标准摇头单侧幅度，原默认 12 度')
     parser.add_argument('--answer-segment-seconds', type=float,
@@ -75,6 +78,7 @@ def main():
         motion = MotionHandler(client, args.mode, SCRIPTS / 'head_action.py',
                                lively=args.answer_style == 'lively', card_target=args.card_target,
                                result_style=args.result_style, person_gaze=args.enable_person_gaze,
+                               gaze_backend=args.gaze_backend,
                                nod_amplitude=args.nod_amplitude, shake_amplitude=args.shake_amplitude,
                                answer_segment_seconds=args.answer_segment_seconds)
     agent = DAgent(client, args.mode, motion, enable_configurable_rules=args.configured_rules or args.v2_session,
@@ -92,6 +96,7 @@ def main():
         client.check(agent.lanes)
         with BodyHubSession(
                 args.bodyhub_session, person_gaze=args.enable_person_gaze,
+                gaze_backend=args.gaze_backend,
                 safe_to_release=lambda: not agent.unknown_motion):
             return agent.run()
     except (OSError, RuntimeError) as exc:

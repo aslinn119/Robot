@@ -64,7 +64,7 @@ class GazeCommandTest(unittest.TestCase):
         self.assertEqual(argv[4:7], [str(SCRIPT), 'look_at_person', '--max-seconds'])
         self.assertGreater(float(argv[7]), 5)
         self.assertLess(float(argv[7]), self.running['remaining_ms'] / 1000)
-        self.assertEqual(argv[8:], ['--run'])
+        self.assertEqual(argv[8:], ['--gaze-backend', 'hog320', '--run'])
         for incorrect in (dict(correct, settled=False), dict(correct, settled=1),
                           dict(correct, action='nod'), dict(action='look_at_person',
                                                             status='controller_completed')):

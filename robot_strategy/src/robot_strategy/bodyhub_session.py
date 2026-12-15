@@ -11,9 +11,10 @@ LOCK_PATH = Path.home() / '.ros' / 'roban_game_bodyhub.lock'
 
 
 class BodyHubSession:
-    def __init__(self, policy, *, person_gaze, safe_to_release):
+    def __init__(self, policy, *, person_gaze, safe_to_release, gaze_backend='haar'):
         self.policy = policy
         self.person_gaze = person_gaze
+        self.gaze_backend = gaze_backend
         self.safe_to_release = safe_to_release
         self.acquired = False
         self.lock = None
@@ -63,7 +64,7 @@ class BodyHubSession:
                 fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise RuntimeError('另一候选的 D 实机客户端已经占用会话锁') from exc
-            if self.person_gaze:
+            if self.person_gaze and self.gaze_backend == 'haar':
                 detector_type = self.rosservice('type', '/ros_face_node/face_detect').strip()
                 if detector_type != 'ros_face_node/FaceDetect':
                     raise RuntimeError('厂商人脸服务类型不匹配：' + detector_type)
