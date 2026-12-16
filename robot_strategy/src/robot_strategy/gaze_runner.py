@@ -1,4 +1,4 @@
-"""复用厂商人脸服务，并通过 BodyHub 头部通道执行限速的视觉反馈控制。"""
+"""使用 dlib HOG 或厂商人脸服务，并通过 BodyHub 头部通道执行限速的视觉反馈控制。"""
 import math
 import queue
 import threading
@@ -8,8 +8,10 @@ from robot_strategy.gaze_controller import DEADBAND_PX, GazeController, pixel_er
 from robot_strategy.head_motion import segments
 
 PREFIX = '/MediumSize/BodyHub/'
-FACE_DETECT = 'ros_face_node/face_detect'
+FACE_DETECT = '/ros_face_node/face_detect'
 FACE_SCALE = 2.0
+FACE_RPC_LIMIT = 1.25  # 厂商等图上限 1 秒，另留传输和检测余量。
+IMAGE_TOPIC = '/camera/color/image_raw'
 PAN_LIMIT, TILT_LIMIT = 15., 10.
 HEAD_HZ = 50
 TRACK_PERIOD = 0.10
@@ -24,22 +26,24 @@ class FaceUnavailable(RuntimeError):
     """检测服务或响应不可用，和有效的无脸响应区分。"""
 
 
-def parse_face_response(resp_data):
-    """按厂商示例的 320×240 检测域将中心换算到 640×480。"""
-    if not resp_data or len(resp_data) < 3:
-        return None
+def parse_face_response(data):
+    """FaceDetect.srv 的 result 为半尺寸图上的中心与面积。"""
+    if not isinstance(data, (list, tuple)) or len(data) != 3:
+        raise FaceUnavailable('BAD_RESPONSE: 预期 float64[3] result')
     try:
-        cx, cy, area = map(float, resp_data[:3])
-    except (TypeError, ValueError):
+        cx, cy, area = map(float, data)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise FaceUnavailable('BAD_RESPONSE: 非数值 result') from exc
+    if (cx, cy, area) == (160., 120., 0.):
         return None
-    if not (math.isfinite(area) and area > 0 and 0 <= cx < 320 and 0 <= cy < 240):
-        return None
+    if not (0 <= cx < 320 and 0 <= cy < 240 and 0 < area <= 320 * 240):
+        raise FaceUnavailable('INVALID_DETECTION: {}'.format((cx, cy, area)))
     return cx * FACE_SCALE, cy * FACE_SCALE
 
 
-def bounded(deadline, call, *args):
+def bounded(deadline, call, *args, limit=RPC_LIMIT):
     """只读 RPC 到期即退出，迟到的线程没有发布器或运动控制权。"""
-    timeout = min(RPC_LIMIT, deadline - time.monotonic())
+    timeout = min(limit, deadline - time.monotonic())
     if timeout <= 0:
         raise TimeoutError('只读 RPC 已过期')
     replies = queue.Queue(maxsize=1)
@@ -63,27 +67,141 @@ def bounded(deadline, call, *args):
 class FaceReader:
     def __init__(self):
         import rospy
-        from ros_face_node.srv import FaceDetect
+        try:
+            from ros_face_node.srv import FaceDetect
+        except ImportError as exc:
+            raise FaceUnavailable('INTERFACE_MISSING: {}'.format(exc)) from exc
         self.proxy = rospy.ServiceProxy(FACE_DETECT, FaceDetect)
         self.last_detection = None
+        self.elapsed_ms = None
 
     def read(self, deadline):
+        start = time.monotonic()
+        self.last_detection = None
         try:
-            response = bounded(deadline, self.proxy)
-            # 兼容生成的单数组响应。字段名需现场由 rossrv show 核对。
-            fields = getattr(response, '__slots__', ())
-            data = response.data if hasattr(response, 'data') else (
-                getattr(response, fields[0]) if len(fields) == 1 else None)
-            if not isinstance(data, (tuple, list)) or len(data) != 3:
-                raise ValueError('预期唯一数组 [cx, cy, area]')
-            cx, cy, area = map(float, data)
-            center = parse_face_response(data)
-            if not all(map(math.isfinite, (cx, cy, area))) or (area != 0 and center is None):
-                raise ValueError('坐标、面积或分辨率与当前标定假设不符')
-            self.last_detection = (cx, cy, area)
+            response = bounded(deadline, self.proxy, limit=FACE_RPC_LIMIT)
+        except TimeoutError as exc:
+            reason = 'WINDOW_EXPIRED' if time.monotonic() >= deadline else 'RPC_TIMEOUT'
+            raise FaceUnavailable('{}: {}'.format(reason, exc)) from exc
         except Exception as exc:
-            raise FaceUnavailable(str(exc)) from exc
+            raise FaceUnavailable('RPC_ERROR: {}'.format(exc)) from exc
+        finally:
+            self.elapsed_ms = round((time.monotonic() - start) * 1000, 1)
+        data = getattr(response, 'result', None)
+        center = parse_face_response(data)
+        self.last_detection = tuple(map(float, data))
         return center
+
+
+BACKENDS = ('hog320', 'hog640', 'haar')
+DEFAULT_BACKEND = 'hog320'
+MAX_FRAME_AGE = 0.45  # 工程上限，现场用帧龄日志复核。
+
+
+def hog_center(detector, frame, backend):
+    """输入 640×480 BGR，返回最大框在原图上的中心；不计算身份编码。"""
+    import cv2
+    if frame.shape != (480, 640, 3) or frame.dtype.name != 'uint8':
+        raise FaceUnavailable('CAMERA_FORMAT: 预期 640x480 bgr8')
+    if backend not in ('hog320', 'hog640'):
+        raise ValueError(backend)
+    scale = 2 if backend == 'hog320' else 1
+    if scale == 2:
+        frame = cv2.resize(frame, (320, 240))
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    h, w = rgb.shape[:2]
+    boxes = []
+    for rect in detector(rgb, 0):
+        x, y = max(0, rect.left()), max(0, rect.top())
+        r, b = min(w, rect.right()), min(h, rect.bottom())
+        if r <= x or b <= y:
+            raise FaceUnavailable('INVALID_DETECTION: 空框或越界')
+        boxes.append(((r-x)*(b-y), ((x+r)*scale/2, (y+b)*scale/2)))
+    return max(boxes, key=lambda item: item[0])[1] if boxes else None
+
+
+class HogReader:
+    """仅订阅彩色图，缓存最新一帧。读线程无头部控制权限。"""
+
+    def __init__(self, backend):
+        import rospy
+        import cv2
+        import dlib
+        from cv_bridge import CvBridge
+        from sensor_msgs.msg import Image
+        self.backend = backend
+        self.bridge = CvBridge()
+        self.detector = dlib.get_frontal_face_detector()
+        self.now = rospy.Time.now
+        self.condition = threading.Condition()
+        self.latest = None
+        self.last_stamp = 0
+        self.metrics = {}
+        self.sub = rospy.Subscriber(IMAGE_TOPIC, Image, self.receive,
+                                    queue_size=1, buff_size=2**21)
+
+    def receive(self, msg):
+        with self.condition:
+            self.latest = (time.monotonic(), msg)
+            self.condition.notify()
+
+    def close(self):
+        self.sub.unregister()
+
+    def next_frame(self, start, end):
+        with self.condition:
+            while self.latest is None or self.latest[0] < start:
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    raise FaceUnavailable('CAMERA_TIMEOUT: 未收到新帧')
+                self.condition.wait(remaining)
+            arrival, msg = self.latest
+        stamp = msg.header.stamp.to_nsec()
+        if stamp <= self.last_stamp:
+            raise FaceUnavailable('FRAME_TIMESTAMP: 零、重复或倒退')
+        self.last_stamp = stamp
+        if (msg.width, msg.height) != (640, 480):
+            raise FaceUnavailable('CAMERA_FORMAT: {}x{}'.format(msg.width, msg.height))
+        try:
+            frame = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
+        except Exception as exc:
+            raise FaceUnavailable('CAMERA_DECODE: {}'.format(exc)) from exc
+        return frame, stamp, arrival
+
+    def fresh(self):
+        age = (self.now().to_nsec() - self.last_stamp) / 1e9
+        return 0 <= age <= MAX_FRAME_AGE
+
+    def read(self, deadline):
+        start = time.monotonic()
+        self.metrics = {}
+        try:
+            frame, stamp, arrival = self.next_frame(start, min(deadline, start + 1.0))
+            begin = time.monotonic()
+            center = bounded(deadline, hog_center, self.detector, frame, self.backend,
+                             limit=MAX_FRAME_AGE)
+            finish = time.monotonic()
+            age = (self.now().to_nsec() - stamp) / 1e9
+            self.metrics = dict(stamp_ns=stamp, age_ms=round(age*1000, 2),
+                                detect_ms=round((finish-begin)*1000, 2),
+                                read_ms=round((finish-start)*1000, 2))
+            if not 0 <= age <= MAX_FRAME_AGE or finish-arrival > MAX_FRAME_AGE:
+                raise FaceUnavailable('FRAME_AGE: 帧过期或时钟不一致')
+            return center
+        except Exception as exc:
+            if time.monotonic() >= deadline:
+                raise FaceUnavailable('WINDOW_EXPIRED: 采样结束') from exc
+            if isinstance(exc, FaceUnavailable):
+                raise
+            reason = 'HOG_TIMEOUT' if isinstance(exc, TimeoutError) else 'HOG_ERROR'
+            raise FaceUnavailable('{}: {}'.format(reason, exc)) from exc
+
+
+def sample_fields(reader):
+    if hasattr(reader, 'metrics'):
+        return reader.metrics
+    return dict(raw=getattr(reader, 'last_detection', None),
+                rpc_ms=getattr(reader, 'elapsed_ms', None))
 
 
 class HeadPublisher:
@@ -176,7 +294,7 @@ def run_look_at_person(head, deadline, stop, report, make_reader=FaceReader):
     aligned = 0
     lost = 0
     seen_face = False
-    code, message = 'NO_FACE', '未在窗口内稳定对准人脸'
+    code, message = 'CAPABILITY_UNAVAILABLE', 'WINDOW_EXPIRED: 未取得采样'
     try:
         reader = make_reader()
     except Exception as exc:
@@ -186,21 +304,31 @@ def run_look_at_person(head, deadline, stop, report, make_reader=FaceReader):
         try:
             center = reader.read(sample_end)
         except FaceUnavailable as exc:
+            report('face_error', reason=str(exc), **sample_fields(reader))
+            if str(exc).startswith('WINDOW_EXPIRED'):
+                break
             code, message = 'CAPABILITY_UNAVAILABLE', '人脸检测不可用：{}'.format(exc)
             break
         if stop.is_set() or time.monotonic() >= sample_end:
             break
+        sample = sample_fields(reader)
         if center is None:
+            code = 'NO_FACE'
+            message = 'TARGET_LOST: 跟踪目标丢失' if seen_face else 'NO_DETECTION: 检测器未报目标'
             # 首问允许等待或短暂保持。连续丢失后退出，避免盲扫。
             aligned = 0
             lost += 1
-            report('tracking_sample', center=None, target=previous)
+            report('tracking_sample', center=None, target=previous, **sample)
             if seen_face and lost >= 3:
                 break
         else:
+            code, message = 'NO_FACE', 'NOT_ALIGNED: 已检出但未稳定对准'
             seen_face, lost = True, 0
             head.check(sample_end)
             if stop.is_set() or time.monotonic() >= sample_end:
+                break
+            if isinstance(reader, HogReader) and not reader.fresh():
+                code, message = 'CAPABILITY_UNAVAILABLE', 'FRAME_AGE: 控制检查后帧已过期'
                 break
             target = controller.step(center)
             # 每 0.10 s 最多改 0.75 度，独立于原比例控制单步上限。
@@ -212,7 +340,7 @@ def run_look_at_person(head, deadline, stop, report, make_reader=FaceReader):
                     moved = True
                 head.publish(target)
                 previous = target
-            report('tracking_sample', center=center, target=target)
+            report('tracking_sample', center=center, target=target, **sample)
             inside = all(abs(error) <= DEADBAND_PX for error in pixel_error(center))
             aligned = aligned + 1 if controller.state == 'hold' and inside else 0
             if aligned == 3:

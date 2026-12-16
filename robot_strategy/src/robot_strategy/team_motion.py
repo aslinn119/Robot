@@ -1,11 +1,12 @@
 """团队动作命令到现有头部脚本的适配。"""
 import json
+import os
 import signal
 import subprocess
 import sys
 import time
 
-from .gaze_runner import ACTION_BUDGET, RETURN_RESERVE
+from .gaze_runner import ACTION_BUDGET, RETURN_RESERVE, DEFAULT_BACKEND
 from .team_agent import MotionUncertain, RefereeError, failure, log, result
 
 
@@ -16,13 +17,21 @@ ACTION_SPECS = {'nod': ('nod', 'spoken_answer'), 'shake': ('shake', 'spoken_answ
                 'bow': ('lose', 'result'), 'think': ('think', 'thinking'),
                 'look_at_person': ('look_at_person', 'thinking')}
 
+def opening_trace(stage, **fields):
+    if os.getenv('ROBAN_F02_TRACE') == '1':
+        try:
+            log('F02 ' + json.dumps(dict(ms=time.time_ns() // 1000000, stage=stage, **fields)))
+        except OSError:
+            pass
+
+
 def gaze_unknown(message):
     return failure('EXECUTOR_STATE_UNKNOWN', message, settled=False)
 
 
 class MotionHandler:
     def __init__(self, client, mode, script, *, lively=False, card_target=None,
-                 result_style='head', person_gaze=False, stop=None,
+                 result_style='head', person_gaze=False, stop=None, gaze_backend=DEFAULT_BACKEND,
                  nod_amplitude=None, shake_amplitude=None, answer_segment_seconds=None):
         self.client = client
         self.mode = mode
@@ -31,6 +40,7 @@ class MotionHandler:
         self.card_target = card_target
         self.result_style = result_style
         self.person_gaze = person_gaze
+        self.gaze_backend = gaze_backend
         self.stop = stop
         self.nod_amplitude = nod_amplitude
         self.shake_amplitude = shake_amplitude
@@ -83,6 +93,8 @@ class MotionHandler:
             command['command_id'], payload.get('sync_group_id'),
             round(1000 * (time.monotonic() - started_at)),
         ))
+        if action in ('think','look_at_person'):
+            opening_trace('D_dispatch', command=command['command_id'], group=payload.get('sync_group_id'), action=action)
         deadline = time.monotonic() + remaining
         if action == 'think':
             outcome = self.run_action(self.script.with_name('game_gesture.py'), name,
@@ -132,7 +144,7 @@ class MotionHandler:
             return gaze_unknown('注视未启动，没有足够时间核验安全停姿')
         try:
             process = self.launch(self.script.with_name('gaze_action.py'), action,
-                                  ['--max-seconds', str(budget)])
+                                  ['--max-seconds', str(budget), '--gaze-backend', self.gaze_backend])
         except OSError:
             return gaze_unknown('无法启动注视脚本，未核验 BodyHub 停姿')
 
@@ -181,6 +193,8 @@ class MotionHandler:
         except OSError:
             return failure('ACTION_FAILED', '无法启动动作脚本')
 
+        if action in ('think','center'):
+            opening_trace('D_spawned', action=action, command=path.rsplit('/',1)[-1])
         log('D robot motion: ' + action)
         cancellation_seen = False
         with process:
@@ -203,6 +217,8 @@ class MotionHandler:
 
         records = self.read_feedback(output)
         last = records[-1] if records else {}
+        if action in ('think','center'):
+            opening_trace('D_exit', action=action, command=path.rsplit('/',1)[-1], cancel_seen=cancellation_seen)
         if process.returncode == 0 and last.get('status') == 'controller_completed' and last.get('action') == action:
             return result(dict(action=action, executed=True))
         if last.get('status') == 'failed' and not any(row.get('status') == 'started' for row in records):
@@ -216,6 +232,8 @@ class MotionHandler:
                 state = self.client.request(path, attempts=1, timeout=min(0.35, remaining))
                 if (state['cancel_requested'] or state['status'] == 'expired'
                         or (gaze and state['status'] != 'running')):
+                    opening_trace('D_cancel_check', command=path.rsplit('/',1)[-1],
+                                  cancel=state.get('cancel_requested'), status=state.get('status'))
                     log('D motion cancellation requested; waiting for controller completion')
                     return True
             except RefereeError:
