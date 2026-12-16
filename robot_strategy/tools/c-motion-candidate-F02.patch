@@ -1,0 +1,93 @@
+--- a/robot_referee/network_service/src/network_v1/managed.py
++++ b/robot_referee/network_service/src/network_v1/managed.py
+@@ -1,4 +1,6 @@
+ """Operator-controlled module recovery and opt-in, motion-free robot sessions."""
+ import copy
++import os
++import time
+ import json
+ from datetime import datetime
+@@ -45,4 +47,24 @@
+             super().__init__(tokens, directory, clock)
+
++    def _opening_trace(self, stage, cmd):
++        if os.getenv('ROBAN_F02_TRACE') != '1':
++            return
++        payload = cmd['payload']
++        if not (payload.get('action') in ('think', 'look_at_person')
++                or cmd['command_type'] == 'strategy.decide'
++                or payload.get('purpose') in ('prompt', 'feedback', 'question')):
++            return
++        if not self.state or self.state.get('history'):
++            return
++        task = self.tasks.get(cmd['command_id'], {})
++        try:
++            print('F02 ' + json.dumps(dict(ms=time.time_ns() // 1000000, stage=stage,
++                  command=cmd['command_id'], group=payload.get('sync_group_id'),
++                  cue=task.get('_motion_cue', {}).get('id'), barrier=task.get('_after_motion'),
++                  kind=payload.get('action') or payload.get('purpose') or cmd['command_type'],
++                  status=task.get('status'), cancel=task.get('cancel_requested'))), flush=True)
++        except OSError:
++            pass
++
+     def public(self):
+         with self.lock:
+@@ -160,5 +182,7 @@
+             command = copy.deepcopy(command)
+             command['timeout_ms'] = command['payload']['max_listen_ms'] + 5000
+-        return super().enqueue(command)
++        result = super().enqueue(command)
++        self._opening_trace('queued', command)
++        return result
+
+     def say(self, text, purpose, after=None, answer_id=None):
+@@ -199,4 +223,8 @@
+         self.after_say[speech] = after
+         self.tasks[speech]['_motion_cue'] = dict(id=motion, lead=lead, start_by=self.clock() + 1.5)
++        if action == 'look_at_person' and os.getenv('ROBAN_F02_WAIT_GAZE') == '1':
++            # 原排队时限仅 5 秒，会在注视完成前过期。仅延长尚未被领取的过渡语。
++            self.tasks[speech]['_motion_cue']['wait_gaze'] = True
++            self.deadlines[speech] = self.clock() + 24.
+         return motion
+
+@@ -227,4 +255,7 @@
+                 motion = self.tasks[cue['id']]
+                 now = self.clock()
++                if (cue.get('wait_gaze') and motion['command']['payload']['action']=='look_at_person'
++                        and motion['status'] == 'running'):
++                    return {'command': None}
+                 if motion['status'] in ('running', 'succeeded') and '_started_at' in motion:
+                     if now < motion['_started_at'] + cue['lead']:
+@@ -240,4 +271,7 @@
+                             motion['cancel_requested'] = True
+                     self._transaction(skip)
++                    self._opening_trace('missed_start', motion['command'])
++            if task.get('_motion_cue') or task.get('_after_motion'):
++                self._opening_trace('offer', command)
+             return result
+
+@@ -434,4 +468,5 @@
+                 if task:
+                     cmd = task['command']
++                    self._opening_trace(event['event_type'], cmd)
+                     self.diagnostic(event['event_type'], module=role, command_id=cmd['command_id'], command_type=cmd['command_type'], command_epoch=cmd['input_epoch'], disposition=result.get('disposition'), status=task['status'])
+                     if event['event_type']=='task.result' and task['status']=='failed' and self.state and cmd['game_id']==self.state['game_id'] and cmd['input_epoch']==self.state['input_epoch']:
+@@ -552,4 +587,8 @@
+                     pause_reason = dict(reason='EXPLICIT_PAUSE')
+         result = super().control(action)
++        if action == 'pause':
++            for pending in self.tasks.values():
++                if pending.get('cancel_requested') and pending['status']=='running':
++                    self._opening_trace('pause_' + (pause_reason or {}).get('reason','unknown'), pending['command'])
+         self.diagnostic('paused' if action == 'pause' else action, **(pause_reason or {}))
+         if action == 'resume':
+--- a/robot_referee/network_service/src/network_v1/visual_attention.py
++++ b/robot_referee/network_service/src/network_v1/visual_attention.py
+@@ -95,4 +95,7 @@
+             if task.get('_motion_cue',{}).get('id')==cmd['command_id']:
+                 task['_motion_cue'].update(id=replacement,start_by=c.clock()+1.5)
++                if task['_motion_cue'].get('wait_gaze') and task['status']=='queued':
++                    # 回退后从新动作重新计算普通排队预算，不重放已领取语音。
++                    c.deadlines[task['command']['command_id']]=c.clock()+5.
+         c.diagnostic('person_gaze_fallback',module='D',command_id=cmd['command_id'])
+         return True
