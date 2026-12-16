@@ -177,12 +177,14 @@ class DAgent:
         self.capabilities = [COMMAND_TYPES[lane] for lane in self.lanes]
         if self.mode == 'robot' and getattr(motion, 'person_gaze', False) is True:
             self.capabilities.append('motion.look_at_person')
+        if self.mode == 'robot' and getattr(self.motion, 'card_alignment', False) is True:
+            self.capabilities.append('motion.search_card')
         if enable_configurable_rules:
             self.capabilities.append(CAPABILITY)
         if enable_v2_session:
             self.capabilities.append(SESSION_CAPABILITY)
         self.stop = threading.Event()
-        if getattr(motion, 'person_gaze', False) is True:
+        if getattr(motion, 'person_gaze', False) is True or getattr(motion, 'card_alignment', False) is True:
             motion.stop = self.stop
         self.lock = threading.Lock()
         self.active = set()
@@ -271,7 +273,7 @@ class DAgent:
                     outcome = self.motion(command, path, started_at)
                 else:
                     outcome = self.strategy(command)
-            if (lane == 'motion' and command['payload'].get('action') == 'look_at_person'
+            if (lane == 'motion' and command['payload'].get('action') in ('look_at_person','search_card')
                     and outcome['status'] == 'cancelled' and 'settled' not in outcome['error']):
                 outcome = failure('EXECUTOR_STATE_UNKNOWN', '注视在启动前取消，未核验 BodyHub 停姿',
                                   settled=False)

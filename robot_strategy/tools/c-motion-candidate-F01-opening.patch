@@ -1,0 +1,69 @@
+diff --git a/robot_referee/network_service/src/network_v1/managed.py b/robot_referee/network_service/src/network_v1/managed.py
+--- a/robot_referee/network_service/src/network_v1/managed.py
++++ b/robot_referee/network_service/src/network_v1/managed.py
+@@ -34,5 +34,5 @@
+         self.motion_enabled = False  # 受管模式在播报入队时配对，旧触发分支保持关闭。
+         self.auto_motion = enable_motion
+-        if thinking_action not in ('think','look_at_person'):
++        if thinking_action not in ('think','look_at_person','think_gaze'):
+             raise ValueError('Unknown thinking action')
+         if (thinking_action!='think' or enable_card_search) and not enable_motion:
+@@ -182,15 +182,17 @@
+                 and t['command']['command_type'] == 'motion.execute'
+                 and t['command']['payload']['action'] in ('think','look_at_person') for t in self.tasks.values()):
+-            action='look_at_person' if self.thinking_action=='look_at_person' and attention.capable(self,attention.CAP_PERSON) else 'think'
+-            motion = self.motion_speech(action, 'thinking', 1.90, '小脑筋转好啦，我想好了！', 'feedback')
++            capable = attention.capable(self, attention.CAP_PERSON)
++            opening = self.thinking_action == 'think_gaze' and capable
++            action = 'look_at_person' if self.thinking_action == 'look_at_person' and capable else 'think'
++            motion = self.motion_speech(action, 'thinking', 1.90, '小脑筋转好啦，我想好了！', 'feedback', opening=opening)
+             # 首问同时等过渡播报结束和 D 完成回正。
+             question = self.command('speech.say', dict(text=text, purpose=purpose, answer_id=None, sync_group_id=None))
+             self.after_say[question] = after
+             self.tasks[question]['_after_motion'] = motion
+-            self.deadlines[question] = self.clock() + 24.0
++            self.deadlines[question] = self.clock() + (42.0 if opening else 24.0)
+             return
+         return super().say(text, purpose, after, answer_id)
+
+-    def motion_speech(self, action, reason, lead, text, purpose, after=None, answer_id=None):
++    def motion_speech(self, action, reason, lead, text, purpose, after=None, answer_id=None, *, opening=False):
+         group = answer_id or uid()
+         motion = self.command('motion.execute', dict(action=action, reason=reason,
+@@ -198,7 +200,26 @@
+         speech = self.command('speech.say', dict(text=text, purpose=purpose,
+                               answer_id=answer_id, sync_group_id=group))
++        if opening:
++            # 仍按 think 开始 + 1.90 秒交付过渡语；留出播完及唯一一次回正的预算。
++            self.tasks[motion]['_opening_voice'] = speech
++            self.tasks[motion]['command']['timeout_ms'] = 33000
+         self.after_say[speech] = after
+         self.tasks[speech]['_motion_cue'] = dict(id=motion, lead=lead, start_by=self.clock() + 1.5)
+         return motion
++
++    def lookup(self, role, cid):
++        with self.lock:
++            data = super().lookup(role, cid)
++            voice = self.tasks[cid].get('_opening_voice')
++            if role == 'D' and voice:
++                # 只允许读取自身动作绑定的过渡语状态，禁止读取语音正文及其他 A 任务。
++                spoken = self.tasks[voice]
++                status = spoken['status']
++                if status == 'succeeded':
++                    payload = spoken.get('result_payload') or {}
++                    if (payload.get('result') or {}).get('spoken') is not True:
++                        status = 'failed'
++                data['opening_speech'] = status
++            return data
+
+     def next(self, role, module, lane):
+diff --git a/robot_referee/network_service/tools/run_referee_server.py b/robot_referee/network_service/tools/run_referee_server.py
+--- a/robot_referee/network_service/tools/run_referee_server.py
++++ b/robot_referee/network_service/tools/run_referee_server.py
+@@ -19,5 +19,5 @@
+     parser.add_argument('--enable-v2-session', action='store_true', help='接受增强会话的策略建议与局后复盘')
+     parser.add_argument('--enable-motion', action='store_true', help='自动协调答语、思考回正和胜败动作')
+-    parser.add_argument('--thinking-action',choices=['think','look_at_person'],default='think',help='Opt-in person gaze; falls back to think when capability missing')
++    parser.add_argument('--thinking-action',choices=['think','look_at_person','think_gaze'],default='think',help='think_gaze 同步开场抬头、语音和人脸检测；缺少注视能力时只思考')
+     parser.add_argument('--enable-card-search',action='store_true',help='Opt-in search only in authorized capture phases')
+     parser.add_argument('--journal-dir', type=Path, default=Path(__file__).resolve().parents[1] / 'runtime' / 'network_private')

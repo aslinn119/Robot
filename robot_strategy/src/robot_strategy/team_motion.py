@@ -11,7 +11,8 @@ from .team_agent import MotionUncertain, RefereeError, failure, log, result
 
 
 # 协议动作名与本地脚本名分开，回执始终使用协议动作名。
-ACTION_SPECS = {'nod': ('nod', 'spoken_answer'), 'shake': ('shake', 'spoken_answer'),
+ACTION_SPECS = {'search_card': ('search_card', 'card_search'),
+                'nod': ('nod', 'spoken_answer'), 'shake': ('shake', 'spoken_answer'),
                 'look_at_cards': ('look_at_cards', 'observe'),
                 'reset_pose': ('center', 'recovery'), 'celebrate': ('celebrate', 'result'),
                 'bow': ('lose', 'result'), 'think': ('think', 'thinking'),
@@ -31,7 +32,7 @@ def gaze_unknown(message):
 
 class MotionHandler:
     def __init__(self, client, mode, script, *, lively=False, card_target=None,
-                 result_style='head', person_gaze=False, stop=None, gaze_backend=DEFAULT_BACKEND,
+                 result_style='head', person_gaze=False, stop=None, gaze_backend=DEFAULT_BACKEND, card_alignment=False,
                  nod_amplitude=None, shake_amplitude=None, answer_segment_seconds=None):
         self.client = client
         self.mode = mode
@@ -40,6 +41,7 @@ class MotionHandler:
         self.card_target = card_target
         self.result_style = result_style
         self.person_gaze = person_gaze
+        self.card_alignment = card_alignment
         self.gaze_backend = gaze_backend
         self.stop = stop
         self.nod_amplitude = nod_amplitude
@@ -54,6 +56,8 @@ class MotionHandler:
         spec = ACTION_SPECS.get(action) if isinstance(action, str) else None
         if spec is None or reason != spec[1]:
             return failure('ACTION_UNSUPPORTED', '动作或用途超出当前 D 接口')
+        if action == 'search_card' and (self.mode != 'robot' or not self.card_alignment):
+            return gaze_unknown('未开启揭牌对准')
         if gaze and (self.mode != 'robot' or not self.person_gaze):
             return gaze_unknown('当前 D 实例未开放人脸注视')
         if action == 'look_at_cards' and self.mode == 'robot' and self.card_target is None:
@@ -72,18 +76,18 @@ class MotionHandler:
                 or (action in ('think', 'look_at_person') and (public['mode'], public['phase']) != ('player_hides', 'waiting_answer'))
                 or (action == 'look_at_cards' and not permits_card_view(public))
                 or state['cancel_requested'] or state['status'] != 'running'):
-            if gaze:
-                return gaze_unknown('注视启动前任务已失效，未核验 BodyHub 停姿')
+            if gaze or action == 'search_card':
+                return gaze_unknown('视觉动作启动前任务已失效，未核验 BodyHub 停姿')
             return failure('CANCELLED', '本局或本轮动作已失效', 'cancelled')
         if public['runtime_mode'] != self.mode:
-            if gaze:
-                return gaze_unknown('注视运行模式不一致，未核验 BodyHub 停姿')
+            if gaze or action == 'search_card':
+                return gaze_unknown('视觉动作运行模式不一致，未核验 BodyHub 停姿')
             return failure('ACTION_FAILED', 'D 的运行模式与本局不一致')
         remaining = min(command['timeout_ms'] / 1000 - (time.monotonic() - started_at),
                         state['remaining_ms'] / 1000)
         if remaining <= 0:
-            if gaze:
-                return gaze_unknown('注视启动前已超时，未核验 BodyHub 停姿')
+            if gaze or action == 'search_card':
+                return gaze_unknown('视觉动作启动前已超时，未核验 BodyHub 停姿')
             return failure('ACTION_TIMEOUT', '发送关节指令前已超时')
         if self.mode == 'mock':
             log('D mock motion: ' + action)
@@ -96,6 +100,12 @@ class MotionHandler:
         if action in ('think','look_at_person'):
             opening_trace('D_dispatch', command=command['command_id'], group=payload.get('sync_group_id'), action=action)
         deadline = time.monotonic() + remaining
+        if action == 'search_card':
+            from .card_alignment import run_reveal
+            return run_reveal(self, command, path, public, deadline)
+        if action == 'think' and self.person_gaze and 'opening_speech' in state:
+            from .opening_gaze import run_opening
+            return run_opening(self, path, deadline, payload['sync_group_id'])
         if action == 'think':
             outcome = self.run_action(self.script.with_name('game_gesture.py'), name,
                                       ['--managed'], path, deadline)

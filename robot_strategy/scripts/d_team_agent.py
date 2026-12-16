@@ -23,6 +23,8 @@ def main():
                         help='只在笔记本运行策略，支持 C 主线的无动作实机局')
     parser.add_argument('--configured-rules', action='store_true', help='向候选 C 声明可配置猜牌能力')
     parser.add_argument('--v2-session', action='store_true', help='执行增强会话按匿名玩家画像选定的策略')
+    parser.add_argument('--enable-card-alignment', action='store_true',
+                        help='仅揭牌时微调已入镜卡牌，需 C 的 --enable-card-search')
     parser.add_argument('--enable-person-gaze', action='store_true',
                         help='声明人脸注视能力，供启用该调度的 C 调用')
     parser.add_argument('--gaze-backend', choices=BACKENDS, default=DEFAULT_BACKEND,
@@ -47,9 +49,9 @@ def main():
         parser.error('人脸注视需要 full-body，以支持无脸时回退思考动作')
     amplitudes = (args.nod_amplitude, args.shake_amplitude)
     tuning = any(v is not None for v in (*amplitudes, args.answer_segment_seconds))
-    if (args.enable_person_gaze or args.bodyhub_session or tuning) and (
+    if (args.enable_person_gaze or args.enable_card_alignment or args.bodyhub_session or tuning) and (
             args.mode != 'robot' or args.strategy_only):
-        parser.error('人脸注视、动作幅度和 BodyHub 会话需要实机动作通道')
+        parser.error('人脸注视、揭牌对准、动作幅度和 BodyHub 会话需要实机动作通道')
     if args.answer_style == 'lively' and tuning:
         parser.error('短节拍使用固定轨迹，自定义幅度请使用 standard')
     for value, maximum, flag in zip(amplitudes, (15., 20.), ('nod', 'shake')):
@@ -78,7 +80,7 @@ def main():
         motion = MotionHandler(client, args.mode, SCRIPTS / 'head_action.py',
                                lively=args.answer_style == 'lively', card_target=args.card_target,
                                result_style=args.result_style, person_gaze=args.enable_person_gaze,
-                               gaze_backend=args.gaze_backend,
+                               gaze_backend=args.gaze_backend, card_alignment=args.enable_card_alignment,
                                nod_amplitude=args.nod_amplitude, shake_amplitude=args.shake_amplitude,
                                answer_segment_seconds=args.answer_segment_seconds)
     agent = DAgent(client, args.mode, motion, enable_configurable_rules=args.configured_rules or args.v2_session,
