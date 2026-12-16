@@ -135,7 +135,7 @@ def main():
                pan_limit=PAN_LIMIT, tilt_limit=TILT_LIMIT, max_seconds=args.max_seconds)
         return 0
     if args.action != 'look_at_person':
-        report('failed', code='CAPABILITY_UNAVAILABLE', message='实时卡牌位置源未接入', settled=False)
+        report('failed', code='CAPABILITY_UNAVAILABLE', message='揭牌对准仅允许 D 正式通道在 C 授权窗口执行', settled=False)
         return 1
 
     deadline = time.monotonic() + args.max_seconds

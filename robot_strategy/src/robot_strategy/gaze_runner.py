@@ -120,18 +120,13 @@ def hog_center(detector, frame, backend):
     return max(boxes, key=lambda item: item[0])[1] if boxes else None
 
 
-class HogReader:
-    """仅订阅彩色图，缓存最新一帧。读线程无头部控制权限。"""
-
-    def __init__(self, backend):
+class ColorFrames:
+    """共享彩色相机最新帧，不依赖特定检测器。"""
+    def __init__(self):
         import rospy
-        import cv2
-        import dlib
         from cv_bridge import CvBridge
         from sensor_msgs.msg import Image
-        self.backend = backend
         self.bridge = CvBridge()
-        self.detector = dlib.get_frontal_face_detector()
         self.now = rospy.Time.now
         self.condition = threading.Condition()
         self.latest = None
@@ -171,6 +166,15 @@ class HogReader:
     def fresh(self):
         age = (self.now().to_nsec() - self.last_stamp) / 1e9
         return 0 <= age <= MAX_FRAME_AGE
+
+
+class HogReader(ColorFrames):
+    def __init__(self, backend):
+        import dlib
+        self.backend = backend
+        self.detector = dlib.get_frontal_face_detector()
+        self.metrics = {}
+        super().__init__()
 
     def read(self, deadline):
         start = time.monotonic()

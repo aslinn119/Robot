@@ -148,7 +148,7 @@ class DAgent:
         self.lanes = ('strategy',) if motion is None else tuple(COMMAND_TYPES)
         self.strategy = StrategyHandler(client)
         self.stop = threading.Event()
-        if getattr(motion, 'person_gaze', False) is True:
+        if getattr(motion, 'person_gaze', False) is True or getattr(motion, 'card_alignment', False) is True:
             motion.stop = self.stop
         self.lock = threading.Lock()
         self.active = set()
@@ -162,6 +162,8 @@ class DAgent:
         capabilities = [COMMAND_TYPES[lane] for lane in self.lanes]
         if self.mode == 'robot' and getattr(self.motion, 'person_gaze', False) is True:
             capabilities.append('motion.look_at_person')
+        if self.mode == 'robot' and getattr(self.motion, 'card_alignment', False) is True:
+            capabilities.append('motion.search_card')
         self.client.event('module.heartbeat', dict(
             instance_id=self.client.instance_id, module_status=status, active_command_ids=active,
             capabilities=capabilities, runtime_mode=self.mode,
@@ -240,7 +242,7 @@ class DAgent:
                     outcome = self.motion(command, path, started_at)
                 else:
                     outcome = self.strategy(command)
-            if (lane == 'motion' and command['payload'].get('action') == 'look_at_person'
+            if (lane == 'motion' and command['payload'].get('action') in ('look_at_person','search_card')
                     and outcome['status'] == 'cancelled' and 'settled' not in outcome['error']):
                 outcome = failure('EXECUTOR_STATE_UNKNOWN', '注视在启动前取消，未核验 BodyHub 停姿',
                                   settled=False)
