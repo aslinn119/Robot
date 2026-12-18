@@ -1,0 +1,2 @@
+/start_v2_d.sh text eol=lf
+/robot_strategy/tools/c-motion-candidate-F01-opening.patch text eol=lf

@@ -10,6 +10,7 @@ from .team_agent import MotionUncertain, RefereeError, failure, log, result
 
 PAN, TILT = 8., 6.
 WINDOW = 4.5
+ACQUIRE_WINDOW = 2.0
 MIN_SIDE = 25
 
 
@@ -69,7 +70,6 @@ def open_head():
     if not rospy.core.is_initialized():
         rospy.init_node('d_reveal_alignment', anonymous=True, disable_signals=True)
     head = HeadPublisher()
-    time.sleep(.25)
     return head
 
 
@@ -93,7 +93,10 @@ def run_reveal(handler, cmd, path, public, deadline):
         control.pan, control.tilt = target
         previous = None
         aligned = misses = 0
-        end = min(deadline-1.5, time.monotonic()+WINDOW)
+        started = time.monotonic()
+        full_end = min(deadline-1.5, started+WINDOW)
+        # 未取得稳定目标时尽早交给 B，判稳后才保留完整微调窗口。
+        end = min(full_end, started+ACQUIRE_WINDOW)
         try:
             reader = CardReader()
         except Exception as exc:
@@ -120,6 +123,7 @@ def run_reveal(handler, cmd, path, public, deadline):
                     if moved and misses >= 3:
                         break
                 else:
+                    end = full_end
                     misses = 0
                     head.check(deadline)
                     if not active():
