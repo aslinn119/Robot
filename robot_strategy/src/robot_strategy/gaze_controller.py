@@ -33,7 +33,7 @@ ALPHA = 0.3
 # 目标丢失后保持当前姿态的帧数，超过则进入搜索
 LOST_HOLD_FRAMES = 15
 
-# 主动搜索路径（九点，pan, tilt 度）。BodyHub 俯仰正值为低头。
+# 主动搜索路径（九点，pan, tilt 度）。tilt 正=抬头（向上看）。
 SEARCH_PATH = [
     (0.0, 0.0), (-15.0, 0.0), (15.0, 0.0), (0.0, 10.0), (0.0, -10.0),
     (-15.0, 10.0), (15.0, 10.0), (-15.0, -10.0), (15.0, -10.0),
@@ -44,11 +44,10 @@ def pixel_error(target, center=(IMAGE_CX, IMAGE_CY)):
     """目标中心相对画面中心的像素偏差，返回 (error_pan, error_tilt)。
 
     error_pan = center_x - target_x：目标偏右时 error_pan 为负，
-    水平右转为负。图像 y 向下增大，ID22 低头为正。
-    直接返回关节方向的偏差，等效于厂商发布时对内部 tlt 取负。
+    意味着头部需向右转（pan 增）才能把目标拉回中心——符号由上层标定。
     """
     cx, cy = target
-    return center[0] - cx, cy - center[1]
+    return center[0] - cx, center[1] - cy
 
 
 def angle_from_pixels(error_px, focal=FX):

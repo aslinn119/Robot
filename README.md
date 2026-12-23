@@ -10,6 +10,8 @@
 
 [全功能启动](docs/正式联调启动.md) · [V1/V2 交付索引](docs/RELEASES.md) · [验收记录](docs/records/2026-12-12_D_full_runtime_release.md)
 
+[12 月 23 日 V2 实机录制基线](deployments/2026-12-23_v2_recording/README.md)
+
 | 包 | 负责人 | 职责 |
 | --- | --- | --- |
 | robot_speech | A | 句式解析、语音输入、确认与播报反馈 |

@@ -18,7 +18,7 @@ def main():
     parser.add_argument('--enable-configurable-rules', action='store_true', help='允许 C 确认后创建带生成规则的对局')
     parser.add_argument('--enable-v2-session', action='store_true', help='接受增强会话的策略建议与局后复盘')
     parser.add_argument('--enable-motion', action='store_true', help='自动协调答语、思考回正和胜败动作')
-    parser.add_argument('--thinking-action',choices=['think','look_at_person'],default='think',help='Opt-in person gaze; falls back to think when capability missing')
+    parser.add_argument('--thinking-action',choices=['think','look_at_person','think_gaze'],default='think',help='think_gaze 同步开场抬头、语音和人脸检测；缺少注视能力时只思考')
     parser.add_argument('--enable-card-search',action='store_true',help='Opt-in search only in authorized capture phases')
     parser.add_argument('--journal-dir', type=Path, default=Path(__file__).resolve().parents[1] / 'runtime' / 'network_private')
     parser.add_argument('--listen-seconds', type=int, default=30, help='Listening window, 5..120 seconds; completion has an extra 5 seconds')

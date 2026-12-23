@@ -1,5 +1,6 @@
 """通过正式 C 接口编排匿名玩家、复盘与下一局。"""
 import json
+import unicodedata
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +37,7 @@ class Review:
     recommendation: dict
     details: str
     recap_command_id: str = None
+    next_status: str = None
 
     @property
     def summary(self):
@@ -50,26 +52,37 @@ class Review:
         return OUTCOMES.get(outcome, '本局已结算')
 
     def speech(self, *, voice_next=False):
-        # 先保留最重要的本局解释，限制一次 TTS 的文本长度。
-        lines = self.observations[:1] or [self.summary + '。']
-        if self.observations and self.result.get('revealed_number') is None:
-            lines.insert(0, self.summary + '。')
+        outcome = self.result.get('outcome')
+        number = self.result.get('revealed_number')
+        opening = self.summary + '。'
+        if number is not None and outcome in ('guesser_win', 'hider_win'):
+            player_guesses = self.rules.mode == 'robot_hides'
+            if outcome == 'guesser_win':
+                opening = ('没错，我藏的就是{}！' if player_guesses else
+                           '我就知道，{}藏在你手里！').format(number)
+            else:
+                opening = ('谜底是{}！它可真会躲。' if player_guesses else
+                           '原来是{}呀！我得再练练眼力啦！').format(number)
+        ending = ''
         if self.recommendation and self.recommendation['changed']:
-            prompt = self.recommendation['text']
-            if len(lines[0]) + len(prompt) > 120:
-                lines = [self.summary + '。']
-            lines.append(prompt)
+            proposed = self.recommendation['rules']
+            changes = []
+            for label, old, new in (
+                    ('提问次数', self.rules.max_questions, proposed.max_questions),
+                    ('说谎次数', self.rules.max_lies, proposed.max_lies)):
+                if old != new:
+                    changes.append(label + ('减少到' if new < old else '增加到') + ' %d 次' % new)
+            if changes:
+                ending = '下局咱们换个玩法，' + '，'.join(changes) + '。'
         if voice_next and self.recommendation:
-            confirmation = '愿意再玩一局请说确认，不继续请说取消。'
-            if sum(map(len, lines)) + len(confirmation) > 120:
-                lines[0] = self.summary + '。'
-            lines.append(confirmation)
-        lines += self.memory_observations[:1]
-        text = ''
-        for line in lines:
-            if len(text) + len(line) <= 120:
+            ending += '还想过过招吗？再来一局就说继续，想歇会儿就说取消。'
+        text = opening
+        for line in self.observations[:1] + self.memory_observations[:1]:
+            line = line.replace('的提问把合法候选从 ', '把范围从 ').replace(' 个逐步缩小到了 ', ' 个数字一路缩到 ')
+            line = line.replace('这一局你全程都说了实话。', '你全程都说了实话，这局走的是诚实路线！')
+            if len(text + line + ending) <= 120:
                 text += line
-        return text or self.summary + '。'
+        return text + ending
 
 
 class SessionOperator:
@@ -229,20 +242,47 @@ class SessionOperator:
 
     def voice_decision(self, review, *, wait_seconds=135):
         """只使用当前已播报建议的确认窗；缺字段或不支持的回执交给人工。"""
+        review.next_status = 'unavailable'
         if not review.recap_command_id or not review.recommendation:
             return None
         state = self._followup(review, 'v2_next_confirm',
                                {'recap_command_id': review.recap_command_id}, wait_seconds)
         if state['status'] != 'succeeded':
+            code = ((state.get('result_payload') or {}).get('error') or {}).get('code')
+            review.next_status = code if code in ('ASR_FAILED', 'NO_SPEECH') else 'listen_failed'
             return None
+        review.next_status = 'stale'
         result = (state.get('result_payload') or {}).get('result') or {}
         window = state['command']['payload']
-        if (result.get('intent') not in ('confirm', 'cancel')
-                or result.get('reason') is not None
+        if (not window.get('pending_id') or window.get('question_id') is not None
                 or type(result.get('pending_version')) is not int
-                or any(result.get(key) != window[key] for key in ('pending_id', 'pending_version', 'question_id'))):
+                or any(key not in result or result[key] != window[key]
+                       for key in ('pending_id', 'pending_version', 'question_id'))):
             return None
-        return result['intent'] == 'confirm'
+        review.next_status = 'unclear'
+        intent = result.get('intent')
+        if intent == 'cancel':
+            review.next_status = 'cancelled'
+            return False
+        raw = result.get('utterance') or ''
+        if not isinstance(raw, str):
+            return None
+        phrase = ''.join(unicodedata.normalize('NFKC', raw).split()).rstrip('。.!！,，')
+        if phrase in ('不继续', '取消', '不玩了', '不要', '结束', '停止'):
+            review.next_status = 'cancelled'
+            return False
+        if intent == 'confirm' and result.get('reason') is None:
+            if any(word in phrase for word in ('不', '没', '别', '停', '取消', '结束', '算了', '休息', '等一下', '吗', '还是', '?')):
+                return None
+            review.next_status = 'accepted'
+            return True
+        # Only accept an entire affirmative phrase in this game's recap window.
+        if (intent == 'unsupported' and result.get('reason') in (None, 'unsupported')
+                and phrase in ('继续', '继续吧', '继续玩', '再来一局', '下一局', '继续下一局', '确认继续', '确认')
+                and all(result.get(k) is None for k in ('answer', 'comparison', 'number'))):
+            review.next_status = 'accepted'
+            return True
+        return None
 
     def _followup(self, review, kind, payload, wait_seconds):
         if review is not self.last_review or self.round:

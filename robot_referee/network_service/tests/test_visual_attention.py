@@ -8,7 +8,7 @@ class AttentionTests(unittest.TestCase):
  def build(self,mode='player_hides',person=False,search=False,caps=()):
   f=fixtures.PlayerNetworkTests('runTest');f.setUp();self.addCleanup(f.doCleanups)
   t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.now=100.
-  f.c=ManagedCoordinator({r:'test-'+r for r in 'ABCD'},t.name,clock=lambda:self.now,enable_robot=True,enable_motion=True,thinking_action='look_at_person' if person else 'think',enable_card_search=search)
+  f.c=ManagedCoordinator({r:'test-'+r for r in 'ABCD'},t.name,clock=lambda:self.now,enable_robot=True,enable_motion=True,thinking_action='think_gaze' if person=='combined' else 'look_at_person' if person else 'think',enable_card_search=search)
   for role in 'ABD':
    abilities={'A':['speech.say','speech.listen'],'B':['vision.capture','registration.confirm'],'D':['strategy.decide','motion.execute']+list(caps)}[role]
    f.send(role,'module.heartbeat',dict(instance_id=f.instances[role],module_status='ready',active_command_ids=[],capabilities=abilities,runtime_mode='robot'))
@@ -19,6 +19,29 @@ class AttentionTests(unittest.TestCase):
   f=self.build(**kw);f.register();f.strategy();return f
  def motion(self,f):return f.take('D','motion')
  def settle(self,f,cmd):return f.done(cmd,dict(action=cmd['payload']['action'],executed=True,settled=True))
+ def test_combined_opening(self):
+  f=self.first_question(person='combined',caps=[CAP_PERSON])
+  cmd=self.motion(f);cid=cmd['command_id']
+  self.assertEqual(cmd['payload']['action'],'think')
+  self.assertEqual(cmd['timeout_ms'],33000)
+  self.assertEqual(f.c.lookup('D',cid)['opening_speech'],'queued')
+  self.assertNotIn('opening_speech',f.c.lookup('C',cid))
+  self.now+=1.8
+  self.assertIsNone(f.c.next('A','A','main')['command'])
+  self.now+=0.2
+  speech=f.prompt()
+  self.assertEqual(speech['payload']['sync_group_id'],cmd['payload']['sync_group_id'])
+  result=f.c.lookup('D',cid)
+  self.assertEqual(result['opening_speech'],'succeeded')
+  self.assertNotIn(speech['payload']['text'],str(result))
+  self.assertIsNone(f.c.next('A','A','main')['command'])
+  f.done(cmd,dict(action='think',executed=True))
+  self.assertEqual(f.prompt()['payload']['purpose'],'question')
+ def test_combined_without_gaze_capability(self):
+  f=self.first_question(person='combined')
+  cmd=self.motion(f)
+  self.assertEqual(cmd['payload']['action'],'think')
+  self.assertNotIn('opening_speech',f.c.lookup('D',cmd['command_id']))
  def test_default_keeps_think(self):
   f=self.first_question(caps=[CAP_PERSON]);self.assertEqual(self.motion(f)['payload']['action'],'think')
  def test_person_gaze_requires_advertised_capability_otherwise_think(self):

@@ -72,7 +72,7 @@ def adjust(camera, speech, end, trace):
     target = None
     moved = False
     aligned = lost = 0
-    controller = GazeController(pan_limit=10., tilt_limit=5.)
+    controller = GazeController(pan_limit=4., tilt_limit=5.)
     after = time.monotonic()
     try:
         while time.monotonic() < end:
@@ -94,6 +94,7 @@ def adjust(camera, speech, end, trace):
             lost = 0
             if head is None:
                 head = HeadPublisher()
+                time.sleep(0.25)
                 if time.monotonic() >= end:
                     break
                 head.check(end+0.8, before_start=True)

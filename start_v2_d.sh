@@ -11,4 +11,4 @@ if [[ -z "$ROBAN_TOKEN_D" ]]; then
   echo
   export ROBAN_TOKEN_D
 fi
-exec python3 -B -u robot_strategy/scripts/d_team_agent.py --server "${ROBAN_SERVER:-http://127.0.0.1:$port}" --mode robot --bodyhub-session prepare --enable-person-gaze --gaze-backend hog320 --enable-card-alignment --nod-amplitude 13 --shake-amplitude 12 --answer-segment-seconds 0.8 --v2-session "$@"
+exec python3 -B -u robot_strategy/scripts/d_team_agent.py --server "${ROBAN_SERVER:-http://127.0.0.1:$port}" --mode robot --bodyhub-session prepare --enable-person-gaze --gaze-backend hog320 --enable-card-alignment --nod-amplitude 13 --shake-amplitude 12 --answer-segment-seconds 1 --v2-session "$@"

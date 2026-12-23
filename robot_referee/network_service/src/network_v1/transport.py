@@ -109,6 +109,8 @@ class Transport:
             return result,False
 
 def create_server(transport,port=8780,host='127.0.0.1'):
+    from .console_session import ConsoleSession
+    session = ConsoleSession(transport)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def send_json(self,status,code,data=None,replayed=False):
@@ -156,6 +158,8 @@ def create_server(transport,port=8780,host='127.0.0.1'):
                     self.send_json(200,'OK',transport.module_notices(role,parts[4]));return
                 if url.path=='/api/v1/operator/diagnostics' and hasattr(transport,'operator_diagnostics'):
                     self.send_json(200,'OK',transport.operator_diagnostics(role));return
+                if url.path=='/api/v1/operator/v2-session':
+                    self.send_json(200,'OK',session.status(role));return
                 if url.path=='/api/v1/operator/modules' and hasattr(transport,'operator_modules'):
                     self.send_json(200,'OK',transport.operator_modules(role));return
                 if len(parts)==5 and parts[1:4]==['api','v1','evidence'] and hasattr(transport,'evidence_image'):
@@ -178,6 +182,9 @@ def create_server(transport,port=8780,host='127.0.0.1'):
                 if self.path=='/api/v1/evidence' and hasattr(transport,'upload_evidence'):
                     result,replay=transport.upload_evidence(role,event,self.headers.get('Idempotency-Key',''))
                     self.send_json(200 if replay else 201,'OK',result,replay);return
+                if self.path=='/api/v1/operator/v2-session':
+                    result,replay=session.submit(role,event)
+                    self.send_json(200 if replay else 202,'OK',result,replay);return
                 if self.path=='/api/v1/games' and hasattr(transport,'create_game'):
                     result,replay=transport.create_game(role,event,self.headers.get('Idempotency-Key',''))
                     self.send_json(200 if replay else 201,'OK',result,replay);return
@@ -186,4 +193,10 @@ def create_server(transport,port=8780,host='127.0.0.1'):
                 self.send_json(200,'OK',result,replay)
             except ProtocolError as e:self.send_json(e.status,e.code)
             except (ValueError,TypeError,UnicodeError):self.send_json(400,'BAD_REQUEST')
-    return ThreadingHTTPServer((host,port),Handler)
+    class Server(ThreadingHTTPServer):
+        def server_close(self):
+            session.close()
+            super().server_close()
+    server = Server((host,port),Handler)
+    server.v2_console = session
+    return server

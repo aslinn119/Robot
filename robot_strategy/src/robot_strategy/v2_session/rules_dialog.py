@@ -9,7 +9,7 @@ from ..team_agent import RefereeError
 
 DIGITS = {char: index for index, char in enumerate('零一二三四五六七八九')}
 DIGITS.update({'〇': 0, '两': 2})
-COUNT = re.compile(r'(?:我想要?|希望|允许|可以)?\s*([0-9]{1,2}|[零〇一二两三四五六七八九十]{1,3})\s*(?:次(?:提问|机会|说谎|谎言|谎)?|问|谎)?[。！？!?.]*')
+COUNT = re.compile(r'(?:我想要?|我希望|希望|允许|可以|我要|就)?\s*(?:最多)?\s*(?:提问|问|说谎|撒谎)?\s*([0-9]{1,2}|[零〇一二两三四五六七八九十]{1,3})\s*(?:次(?:提问|机会|说谎|谎言|谎)?|问|谎)?(?:吧|就行|就好)?[。！？!?.,，]*')
 
 
 def parse_count(result):
@@ -76,7 +76,7 @@ class RuleDialog:
             raise RefereeError('V2_RULE_PROMPT_NOT_SPOKEN')
         return self.task(dict(prompt_id=cid, input_kind=kind))[1]
 
-    def count(self, prompt, maximum):
+    def count(self, prompt, maximum, label):
         for _ in range(3):
             try:
                 result = self.ask(prompt, 'count')
@@ -87,15 +87,15 @@ class RuleDialog:
                 value = parse_count(result)
                 if value is not None and 0 <= value <= maximum:
                     return value
-            prompt = '请只说一个零到{}之间的整数。'.format(maximum)
+            prompt = '咱们再试一次！{}次数是多少？只说一个数字，零到{}都可以。'.format(label, maximum)
         raise RefereeError('V2_RULE_COUNT_UNCONFIRMED')
 
     def negotiate(self, mode):
-        questions = self.count('你希望本局最多问多少次？请只说零到三十二之间的数字。', 32)
-        lies = self.count('你希望本局最多允许说几次谎？请只说零到{}之间的数字。'.format(questions),
-                          questions)
+        questions = self.count('来，玩法你来定！这局最多问多少次？请只说零到三十二之间的数字。', 32, '提问')
+        lies = self.count('好嘞！那允许说几次谎呢？请只说零到{}之间的数字。'.format(questions),
+                          questions, '说谎')
         rules = Rules(mode, questions, lies, COMPARISONS)
-        prompt = '本局最多提问{}次，最多允许说谎{}次。同意请说确认，不同意请说取消。'.format(questions, lies)
+        prompt = '咱们对一下！最多提问{}次，最多说谎{}次。说确认就开玩，想重选就说取消。'.format(questions, lies)
         for _ in range(2):
             try:
                 result = self.ask(prompt, 'confirm')

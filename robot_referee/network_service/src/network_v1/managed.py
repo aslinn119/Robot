@@ -33,7 +33,7 @@ class ManagedCoordinator(DurableCoordinator):
             raise ValueError('自动动作需要启用实机模式')
         self.motion_enabled = False  # 受管模式在播报入队时配对，旧触发分支保持关闭。
         self.auto_motion = enable_motion
-        if thinking_action not in ('think','look_at_person'):
+        if thinking_action not in ('think','look_at_person','think_gaze'):
             raise ValueError('Unknown thinking action')
         if (thinking_action!='think' or enable_card_search) and not enable_motion:
             raise ValueError('Visual attention requires explicit motion enablement')
@@ -174,32 +174,53 @@ class ManagedCoordinator(DurableCoordinator):
             if outcome in ('guesser_win', 'hider_win'):
                 guessing = self.state['mode'] == 'player_hides'
                 won = outcome == ('guesser_win' if guessing else 'hider_win')
-                phrase = ('嘿嘿，谜底被我逮到啦！' if guessing else '嘿嘿，这回我把秘密守住啦！') if won else '这局你赢啦，我的小脑筋甘拜下风！'
+                phrase = ('猜中啦！这分归我啦！' if guessing else '嘿嘿，这回我藏得够好吧！') if won else '这局你赢啦！漂亮，佩服佩服！'
                 self.motion_speech('celebrate' if won else 'bow', 'result', .90, phrase, purpose, after)
                 return
         if purpose == 'question' and not self.state['history'] and not any(
                 t['command']['game_id'] == self.state['game_id']
                 and t['command']['command_type'] == 'motion.execute'
                 and t['command']['payload']['action'] in ('think','look_at_person') for t in self.tasks.values()):
-            action='look_at_person' if self.thinking_action=='look_at_person' and attention.capable(self,attention.CAP_PERSON) else 'think'
-            motion = self.motion_speech(action, 'thinking', 1.90, '小脑筋转好啦，我想好了！', 'feedback')
+            capable = attention.capable(self, attention.CAP_PERSON)
+            opening = self.thinking_action == 'think_gaze' and capable
+            action = 'look_at_person' if self.thinking_action == 'look_at_person' and capable else 'think'
+            motion = self.motion_speech(action, 'thinking', 1.90, '有啦，我想到一招！', 'feedback', opening=opening)
             # 首问同时等过渡播报结束和 D 完成回正。
             question = self.command('speech.say', dict(text=text, purpose=purpose, answer_id=None, sync_group_id=None))
             self.after_say[question] = after
             self.tasks[question]['_after_motion'] = motion
-            self.deadlines[question] = self.clock() + 24.0
+            self.deadlines[question] = self.clock() + (42.0 if opening else 24.0)
             return
         return super().say(text, purpose, after, answer_id)
 
-    def motion_speech(self, action, reason, lead, text, purpose, after=None, answer_id=None):
+    def motion_speech(self, action, reason, lead, text, purpose, after=None, answer_id=None, *, opening=False):
         group = answer_id or uid()
         motion = self.command('motion.execute', dict(action=action, reason=reason,
                               answer_id=answer_id, sync_group_id=group))
         speech = self.command('speech.say', dict(text=text, purpose=purpose,
                               answer_id=answer_id, sync_group_id=group))
+        if opening:
+            # 仍按 think 开始 + 1.90 秒交付过渡语；留出播完及唯一一次回正的预算。
+            self.tasks[motion]['_opening_voice'] = speech
+            self.tasks[motion]['command']['timeout_ms'] = 33000
         self.after_say[speech] = after
         self.tasks[speech]['_motion_cue'] = dict(id=motion, lead=lead, start_by=self.clock() + 1.5)
         return motion
+
+    def lookup(self, role, cid):
+        with self.lock:
+            data = super().lookup(role, cid)
+            voice = self.tasks[cid].get('_opening_voice')
+            if role == 'D' and voice:
+                # 只允许读取自身动作绑定的过渡语状态，禁止读取语音正文及其他 A 任务。
+                spoken = self.tasks[voice]
+                status = spoken['status']
+                if status == 'succeeded':
+                    payload = spoken.get('result_payload') or {}
+                    if (payload.get('result') or {}).get('spoken') is not True:
+                        status = 'failed'
+                data['opening_speech'] = status
+            return data
 
     def next(self, role, module, lane):
         with self.lock:
@@ -256,7 +277,7 @@ class ManagedCoordinator(DurableCoordinator):
         if motion_guard.suspend(self,command,payload):return
         if command['command_type'] == 'speech.listen' and payload['status'] == 'failed' and (payload.get('error') or {}).get('code') == 'NO_SPEECH' and self.listen_failures < 2:
             self.listen_failures += 1
-            self.say('咦，我还没收到回答。请在提示后再说一次。', 'feedback', 'listen')
+            self.say('咦，刚才没听到。等我说完，再来一次吧！', 'feedback', 'listen')
             return
         self._pause_reason = dict(reason='TASK_FAILED', module=command['target'], command_id=command['command_id'], command_type=command['command_type'], code=(payload.get('error') or {}).get('code') if (payload.get('error') or {}).get('code') in ('NO_FACE','NO_TARGET','EXECUTOR_STATE_UNKNOWN','NO_CARD','NO_SPEECH','TIMEOUT','TTS_FAILED','ASR_FAILED','CANCELLED','BAD_REQUEST','INTERNAL_ERROR','CAPABILITY_UNAVAILABLE') else 'TASK_ERROR')
         try:
@@ -563,12 +584,12 @@ class ManagedCoordinator(DurableCoordinator):
         if pending:
             kind = pending['kind']
             if kind == 'exit':
-                return '刚才说到是否结束本局，请说确认或取消。'
+                return '刚才咱们说到这局要不要收工。请说确认或取消。'
             if kind == 'final_submit':
                 label = '我的最终猜测' if s['mode'] == 'player_hides' else '你的最终提交'
                 return '接着刚才的，%s是%s。请说确认或取消。' % (label, pending['number'])
             if kind == 'reveal':
-                return '接着核验牌面，识别结果是%s。请说确认或取消。' % pending['number']
+                return '咱们接着看牌！我看到的是%s。请说确认或取消。' % pending['number']
             if kind == 'question':
                 return '刚才的问题是数字%s%s吗？请说确认或取消。' % ({'gt':'大于','lt':'小于','eq':'等于'}[pending['comparison']], pending['number'])
         if s['phase'] == 'waiting_answer' and s.get('locked_question'):
@@ -577,8 +598,8 @@ class ManagedCoordinator(DurableCoordinator):
         if s['phase'] == 'waiting_question':
             if s['remaining_questions'] == 0:
                 if 'rules' in s:
-                    return '本局提问次数已用完，请提交你的最终猜测。'
-                return '本局提问次数用完啦，请提交你的最终猜测。'
+                    return '问题问完啦！说最终提交，再告诉我你猜的数字吧。'
+                return '问题问完啦！说最终提交，再告诉我你猜的数字吧。'
             return '回来啦，轮到你提问！还剩%s次，直接说问题就好。' % s['remaining_questions']
         return super().resume_prompt()
 

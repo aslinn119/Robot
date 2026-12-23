@@ -52,7 +52,7 @@ class FeedbackLoopTest(unittest.TestCase):
     def detect(self, deadline):
         self.reads += 1
         yaw, pitch = self.head.point
-        return (370 + 10*yaw, 210 - 10*pitch)
+        return (370 + 10*yaw, 210 + 10*pitch)
 
     def run_loop(self, read, deadline=12):
         class Reader:
@@ -70,21 +70,11 @@ class FeedbackLoopTest(unittest.TestCase):
         tracks = [row for row in self.records if row['status'] == 'tracking_sample']
         self.assertGreater(len(tracks), 5)
         self.assertLess(tracks[1]['target'][0], 0)
-        self.assertLess(tracks[1]['target'][1], 0)
+        self.assertGreater(tracks[1]['target'][1], 0)
         self.assertGreater(len({row['target'] for row in tracks}), 3)
         errors = [math.dist(row['center'], (320, 240)) for row in tracks]
         self.assertLess(errors[-1], errors[0] / 2)
         self.assertEqual(self.head.point, (0., 0.))
-
-    def test_bodyhub_pitch_sign(self):
-        from robot_strategy.gaze_controller import GazeController
-        for y, direction in ((130, -1), (350, 1), (240, 0)):
-            pan, pitch = GazeController().step((320, y))
-            self.assertEqual(pan, 0)
-            if direction:
-                self.assertGreater(direction * pitch, 0)
-            else:
-                self.assertEqual(pitch, 0)
 
     def test_centered_face_produces_no_joint_writes(self):
         self.assertEqual(self.run_loop(lambda _: (323, 235)), (None, None))

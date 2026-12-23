@@ -222,33 +222,14 @@ class HeadPublisher:
         self.pub = rospy.Publisher(PREFIX + 'HeadPosition', JointControlPoint, queue_size=2)
 
     def check(self, deadline, *, before_start=False):
-        started = time.monotonic()
-        until = min(deadline, started + 1.5)
+        current = bounded(deadline, self.status, 'get')
+        owner = bounded(deadline, self.owner, 'get')
         allowed = ('ready', 'pause') if before_start else ('ready', 'pause', 'running')
-        while True:
-            current = bounded(deadline, self.status, 'get')
-            owner = bounded(deadline, self.owner, 'get')
-            count = self.pub.get_num_connections()
-            details = ('owner=%s state=%s pose=%s joint=%s subscribers=%s elapsed=%.3fs'
-                       % (owner.data, current.data, current.poseQueueSize, current.jointQueueSize,
-                          count, time.monotonic() - started))
-            if (owner.data != 2 or current.data not in allowed
-                    or current.poseQueueSize or current.jointQueueSize):
-                raise RuntimeError('BodyHub 状态异常 ' + details)
-            if count:
-                if before_start:
-                    print('HeadPosition ready ' + details, flush=True)
-                return current.data
-            # 只在首次发指令前等待 ROS 建连，连上后重新读取控制权和队列。
-            if not before_start:
-                raise RuntimeError('HeadPosition 连接中断 ' + details)
-            while not self.pub.get_num_connections():
-                remaining = until - time.monotonic()
-                if remaining <= 0:
-                    raise RuntimeError('HeadPosition 建连超时 waited=%.3fs initial: ' % (time.monotonic()-started) + details)
-                time.sleep(min(0.02, remaining))
-            if time.monotonic() >= until:
-                raise RuntimeError('HeadPosition 建连超时 waited=%.3fs initial: ' % (time.monotonic()-started) + details)
+        if (owner.data != 2 or current.data not in allowed
+                or current.poseQueueSize or current.jointQueueSize
+                or self.pub.get_num_connections() == 0):
+            raise RuntimeError('BodyHub 控制权、状态、队列或头部订阅者异常')
+        return current.data
 
     def read(self, deadline):
         values = bounded(deadline, self.angles, list(range(1, 23)), 22).getData

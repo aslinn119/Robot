@@ -74,7 +74,7 @@ class Coordinator(Transport):
             self.lies_used = 0
             self.last_answer = None
             self.state = dict(protocol_version='1.0', game_id=uid(), mode='robot_hides', runtime_mode=body['runtime_mode'], phase='waiting_question', paused=False, resume_phase=None, input_epoch=0, remaining_questions=7, history=[], pending=None, locked_question=None, final_submission=None, result=None, started_at=datetime.now().astimezone().isoformat(), ended_at=None)
-            self.say('脑力对决开始啦！你有七次提问机会，最后提交一个数字。', 'prompt', 'listen')
+            self.say('来猜猜我藏了哪张牌！你可以问七次，最后提交一个数字。', 'prompt', 'listen')
             response = {'state': self.public()}
             self.creates[key] = (copy.deepcopy(body), copy.deepcopy(response))
             return response, False
@@ -207,7 +207,7 @@ class Coordinator(Transport):
         if intent == 'unsupported':
             if r['reason'] not in ('ambiguous','unsupported') or any(r[k] is not None for k in ('comparison','number','answer')):
                 raise ProtocolError(400, 'BAD_RESULT')
-            self.say('哎呀，这句没接稳。请按刚才的提示再说一次。', 'feedback', 'listen')
+            self.say('哎呀，我没听清。再说一遍吧，我听着呢！', 'feedback', 'listen')
             return
         if intent not in window['allowed_intents']:
             raise ProtocolError(409, 'INVALID_INTENT')
@@ -219,7 +219,7 @@ class Coordinator(Transport):
         if intent == 'help':
             if 'rules' in self.state:
                 kinds = '、'.join({'gt':'大于','lt':'小于','eq':'等于'}[k] for k in self.question_types())
-                text = '可以问%s某个数字，或说最终提交。' % kinds if self.state['remaining_questions'] else '提问次数已用完，请说最终提交或退出。'
+                text = '给你个小提示！可以问%s某个数字，或说最终提交。' % kinds if self.state['remaining_questions'] else '问题问完啦！请说最终提交或退出。'
             else:
                 text = '来过招吧！可以问大于、小于、等于某个数字，或说最终提交。'
             self.say(text, 'feedback', 'listen')
@@ -235,7 +235,7 @@ class Coordinator(Transport):
                 raise ProtocolError(409, 'INVALID_INTENT')
             if intent == 'question':
                 if r['comparison'] not in self.question_types():
-                    self.say('本局规则不允许这种问法。请换一种提问，或说最终提交。', 'feedback', 'listen')
+                    self.say('这局咱们换个问法吧！也可以说最终提交。', 'feedback', 'listen')
                     return
                 s['locked_question'] = dict(question_id=uid(), comparison=r['comparison'], number=r['number'])
                 s['phase'] = 'waiting_strategy'
@@ -243,12 +243,12 @@ class Coordinator(Transport):
                 return
             s['pending'] = dict(pending_id=uid(), pending_version=1, kind=intent, comparison=r['comparison'] if intent == 'question' else None, number=r['number'] if intent != 'exit' else None, answer=None)
             s['phase'] = 'waiting_question_confirm' if intent == 'question' else 'waiting_final_confirm'
-            text = ('问题：数字%s%s。' % ({'gt':'大于','lt':'小于','eq':'等于'}[r['comparison']], r['number'])) if intent == 'question' else ('最终提交数字%s。' % r['number'] if intent == 'final_submit' else '结束当前对局。')
-            self.say(text + '请说确认，或说取消。', 'confirmation', 'listen')
+            text = ('你想问，数字%s%s吗？' % ({'gt':'大于','lt':'小于','eq':'等于'}[r['comparison']], r['number'])) if intent == 'question' else ('你最后猜的是%s，对吗？' % r['number'] if intent == 'final_submit' else '这局就先玩到这儿吗？')
+            self.say(text + '对的话说确认，想改就说取消。', 'confirmation', 'listen')
         elif intent == 'cancel':
             s['pending'] = None
             s['phase'] = 'waiting_question'
-            self.say('收到，刚才那步作废，不扣次数。', 'feedback', 'listen')
+            self.say('好嘞，刚才那步不算，不扣次数！', 'feedback', 'listen')
         elif intent == 'confirm':
             p = s['pending']
             if not p:
@@ -295,4 +295,4 @@ class Coordinator(Transport):
             if number is not None and q['answer'] != truth(number, q['comparison'], q['number']):
                 rounds.append(i)
         s.update(phase='finished', paused=False, resume_phase=None, pending=None, locked_question=None, ended_at=datetime.now().astimezone().isoformat(), result=dict(outcome=outcome, reason_code=reason, revealed_number=number, lie_count=len(rounds) if number is not None else None, lie_rounds=rounds if number is not None else []))
-        self.say('这一局收官啦！准备好再来一场脑力对决吧。', 'result')
+        self.say('这局收官啦！咱们来看看结果。', 'result')
