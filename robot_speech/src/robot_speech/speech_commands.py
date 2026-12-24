@@ -28,6 +28,7 @@ from .team_protocol import (
     INTENT_ANSWER,
     INTENT_CANCEL,
     INTENT_CONFIRM,
+    INTENT_CORRECT_ANSWER,
     INTENT_EXIT,
     INTENT_FINAL_SUBMIT,
     INTENT_HELP,
@@ -144,10 +145,12 @@ class SpeechListenHandler:
         *,
         parser: Callable[[str], ParseResult] = parse,
         clock: Callable[[], float] = time.monotonic,
+        log: Optional[Any] = None,
     ) -> None:
         self._source = source
         self._parser = parser
         self._clock = clock
+        self._log = log
 
     def __call__(self, ctx: CommandContext) -> HandlerOutcome:
         payload = ctx.payload
@@ -168,17 +171,58 @@ class SpeechListenHandler:
         if ctx.should_stop(force=True):
             return HandlerOutcome.cancelled("收音前已取消")
 
+        # 1) 先清旧队列，再建立本次监听上下文，最后才开启录音（避免开麦期间到达的语音被清掉）
         if getattr(self._source, "drain_before_listen", False):
             drain = getattr(self._source, "drain", None)
             if callable(drain):
                 drain()
 
-        utterance = next_utterance(
-            self._source,
-            deadline,
-            clock=self._clock,
-            should_stop=lambda: ctx.should_stop(),
-        )
+        listen_started_at = self._clock()
+        remaining_total = max(0.0, ctx.deadline - listen_started_at)
+        tail_reserve = min(1.5, remaining_total * 0.2)
+        deadline = min(ctx.deadline - tail_reserve, listen_started_at + max_listen_ms / 1000.0)
+
+        start_listening = getattr(self._source, "start_listening", None)
+        try:
+            if callable(start_listening):
+                try:
+                    started_ok = start_listening()
+                except Exception:
+                    started_ok = False
+                if started_ok is False:
+                    return HandlerOutcome.failure(ERR_CAPABILITY_UNAVAILABLE, "开启录音失败或超时")
+
+            if self._log is not None:
+                self._log.emit(
+                    "listen.ready",
+                    request_id=ctx.command_id,
+                    result="ready",
+                    data={"allowed_intents": list(_allowed_intents(payload))},
+                )
+
+            utterance = None
+            while True:
+                candidate = next_utterance(
+                    self._source,
+                    deadline,
+                    clock=self._clock,
+                    should_stop=lambda: ctx.should_stop(),
+                )
+                if candidate is None:
+                    break
+                if candidate.captured_at is not None and candidate.captured_at < listen_started_at:
+                    continue
+                utterance = candidate
+                break
+        finally:
+            stop_listening = getattr(self._source, "stop_listening", None)
+            if callable(stop_listening):
+                try:
+                    stopped_ok = stop_listening()
+                except Exception:
+                    stopped_ok = False
+                if stopped_ok is False and hasattr(self._source, "device_degraded"):
+                    self._source.device_degraded = True
         if utterance is None or not utterance.text:
             if ctx.cancelled or ctx.cancel_state() == "cancel_requested":
                 return HandlerOutcome.cancelled("收音已取消")
@@ -198,23 +242,34 @@ def build_listen_result(
     payload: Mapping[str, Any],
     utterance: str,
 ) -> Dict[str, Any]:
-    """把解析结果变成规范的十个字段。
+    """把解析结果变成规范的十个字段（仅 correct_answer 才加第十一字段）。
 
-    绑定字段原样取自命令；不属于当前 `allowed_intents` 的意图一律回 `unsupported`，
-    不替 C 猜。
+    所有分支均原样复制收音命令里的 pending_id / pending_version / question_id；
+    不属于当前 `allowed_intents` 的意图一律回 `unsupported`，不替 C 猜。
     """
     allowed = _allowed_intents(payload)
+    bindings = {
+        "pending_id": _optional_str(payload.get("pending_id")),
+        "pending_version": _optional_int(payload.get("pending_version")),
+        "question_id": _optional_str(payload.get("question_id")),
+    }
 
     if not parsed.accepted:
         reason = _ambiguous_or_unsupported(parsed.reason)
         return listen_result(
-            intent=INTENT_UNSUPPORTED, utterance=utterance, reason=reason
+            intent=INTENT_UNSUPPORTED,
+            utterance=utterance,
+            reason=reason,
+            **bindings,
         )
 
     intent = _to_team_intent(parsed, allowed)
     if intent is None or intent not in allowed:
         return listen_result(
-            intent=INTENT_UNSUPPORTED, utterance=utterance, reason="unsupported"
+            intent=INTENT_UNSUPPORTED,
+            utterance=utterance,
+            reason="unsupported",
+            **bindings,
         )
 
     if intent == INTENT_QUESTION:
@@ -223,34 +278,51 @@ def build_listen_result(
             comparison=_OPERATOR_MAP.get(parsed.operator),
             number=parsed.value,
             utterance=utterance,
+            **bindings,
         )
 
     if intent == INTENT_FINAL_SUBMIT:
-        return listen_result(intent=intent, number=parsed.value, utterance=utterance)
+        return listen_result(
+            intent=intent,
+            number=parsed.value,
+            utterance=utterance,
+            **bindings,
+        )
 
     if intent == INTENT_ANSWER:
         return listen_result(
             intent=intent,
             answer=parsed.intent is Intent.AFFIRM,
-            question_id=_optional_str(payload.get("question_id")),
             utterance=utterance,
+            **bindings,
         )
 
-    if intent in (INTENT_CONFIRM, INTENT_CANCEL):
+    if intent == INTENT_CORRECT_ANSWER:
+        corr_qid = _optional_str(payload.get("correction_question_id"))
+        if corr_qid is None:
+            return listen_result(
+                intent=INTENT_UNSUPPORTED,
+                utterance=utterance,
+                reason="unsupported",
+                **bindings,
+            )
         return listen_result(
             intent=intent,
-            pending_id=_optional_str(payload.get("pending_id")),
-            pending_version=_optional_int(payload.get("pending_version")),
-            question_id=_optional_str(payload.get("question_id")),
+            answer=bool(parsed.value),
+            correction_question_id=corr_qid,
             utterance=utterance,
+            **bindings,
         )
 
-    return listen_result(intent=intent, utterance=utterance)
+    return listen_result(intent=intent, utterance=utterance, **bindings)
 
 
 def _to_team_intent(parsed: ParseResult, allowed: tuple) -> Optional[str]:
     if parsed.intent is Intent.ASK:
         return INTENT_QUESTION
+
+    if parsed.intent is Intent.CORRECT_ANSWER:
+        return INTENT_CORRECT_ANSWER
 
     if parsed.intent in (Intent.AFFIRM, Intent.DENY):
         # 「是/不是」的含义由窗口决定：回答窗口是 answer，确认窗口是 confirm/cancel。
@@ -296,13 +368,18 @@ def _optional_int(value: Any) -> Optional[int]:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def default_handlers(speaker: SpeechOutput, source: SpeechInput) -> Dict[str, Callable]:
+def default_handlers(
+    speaker: SpeechOutput,
+    source: SpeechInput,
+    *,
+    log: Optional[Any] = None,
+) -> Dict[str, Callable]:
     """A 的两条命令 → 处理器。"""
     from .team_protocol import COMMAND_SPEECH_LISTEN, COMMAND_SPEECH_SAY
 
     return {
         COMMAND_SPEECH_SAY: SpeechSayHandler(speaker),
-        COMMAND_SPEECH_LISTEN: SpeechListenHandler(source),
+        COMMAND_SPEECH_LISTEN: SpeechListenHandler(source, log=log),
     }
 
 

@@ -69,6 +69,7 @@ STATUS_CANCELLED = "cancelled"
 INTENT_QUESTION = "question"
 INTENT_FINAL_SUBMIT = "final_submit"
 INTENT_ANSWER = "answer"
+INTENT_CORRECT_ANSWER = "correct_answer"
 INTENT_CONFIRM = "confirm"
 INTENT_CANCEL = "cancel"
 INTENT_PAUSE = "pause"
@@ -289,8 +290,9 @@ def listen_result(
     utterance: str = "",
     parser: str = PARSER_RULE,
     reason: Optional[str] = None,
+    correction_question_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """构造 `speech.listen` 的结果，**恰好十个字段**，未用字段填 null。"""
+    """构造 `speech.listen` 的结果。普通回执恰好十个字段；仅 `correct_answer` 添加 `correction_question_id`。"""
     result = {
         "intent": intent,
         "comparison": comparison,
@@ -304,6 +306,13 @@ def listen_result(
         "reason": reason,
     }
     _require(tuple(result) == LISTEN_RESULT_FIELDS, "LISTEN_FIELDS", f"{tuple(result)}")
+    if intent == INTENT_CORRECT_ANSWER:
+        _require(
+            isinstance(correction_question_id, str) and bool(correction_question_id),
+            "BAD_CORRECTION_QUESTION_ID",
+            "correct_answer 必须携带 correction_question_id",
+        )
+        result["correction_question_id"] = correction_question_id
     return result
 
 
@@ -338,6 +347,7 @@ __all__ = [
     "INTENT_ANSWER",
     "INTENT_CANCEL",
     "INTENT_CONFIRM",
+    "INTENT_CORRECT_ANSWER",
     "INTENT_EXIT",
     "INTENT_FINAL_SUBMIT",
     "INTENT_HELP",
