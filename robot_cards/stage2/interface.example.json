@@ -1,0 +1,12 @@
+{
+  "protocol_version": "1.0",
+  "module": "B",
+  "token_env": "ROBAN_TOKEN_B",
+  "base_url": "http://127.0.0.1:8780",
+  "connect_timeout_ms": 2000,
+  "read_timeout_ms": 5000,
+  "camera_topic": "/camera/color/image_raw",
+  "dictionary": "DICT_4X4_50",
+  "min_consistent_frames": 3,
+  "min_marker_side_px": 25
+}

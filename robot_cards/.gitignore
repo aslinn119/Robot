@@ -1,0 +1,11 @@
+# 私密采集证据与本地运行数据（制卡 cards/ 是公开测试素材）
+evidence/
+logs/
+runtime/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.env.*
+*.local.json
+*token*
