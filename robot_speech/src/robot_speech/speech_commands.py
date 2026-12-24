@@ -202,12 +202,17 @@ class SpeechListenHandler:
 
             utterance = None
             while True:
-                candidate = next_utterance(
-                    self._source,
-                    deadline,
-                    clock=self._clock,
-                    should_stop=lambda: ctx.should_stop(),
-                )
+                try:
+                    candidate = next_utterance(
+                        self._source, deadline, clock=self._clock,
+                        should_stop=lambda: ctx.should_stop(),
+                    )
+                except Exception as exc:
+                    return HandlerOutcome.failure(ERR_ASR_FAILED, "语音输入异常: " + type(exc).__name__)
+                if ctx.should_stop(force=True):
+                    return HandlerOutcome.cancelled("收音已取消或超时")
+                if candidate is not None and self._clock() >= deadline:
+                    return HandlerOutcome.failure(ERR_TIMEOUT, "识别结果迟到，已丢弃")
                 if candidate is None:
                     break
                 if candidate.captured_at is not None and candidate.captured_at < listen_started_at:

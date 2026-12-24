@@ -582,19 +582,13 @@ def test_real_c_referee_mock_game_say_and_listen_roundtrip():
         # 1) A 拉取并执行开场 speech.say
         cmd1_id = agent_a.run_once(wait_ms=0)
         assert cmd1_id is not None
-        assert speaker.last_text == "请提问。最多七次提问，最后提交一个数字。"
+        assert speaker.last_text == "脑力对决开始啦！你有七次提问机会，最后提交一个数字。"
 
         # 2) say 完成后，C 自动下发 speech.listen；A 拉取并回传「大于五吗」
         cmd2_id = agent_a.run_once(wait_ms=0)
         assert cmd2_id is not None
 
-        # C 收到语音问题后，进入确认窗口 waiting_question_confirm
-        pub = client_a.public_state()["data"]["state"]
-        assert pub["phase"] == "waiting_question_confirm"
-
-        # 3) A 执行确认播报 + 确认收音（「确认」），C 状态推进到 waiting_strategy
-        assert agent_a.run_once(wait_ms=0) is not None
-        assert agent_a.run_once(wait_ms=0) is not None
+        # main 上的 C 直接锁定普通问题，不再额外派发确认任务。
         pub = client_a.public_state()["data"]["state"]
         assert pub["phase"] == "waiting_strategy"
         assert pub["locked_question"]["comparison"] == "gt"

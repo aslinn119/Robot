@@ -101,7 +101,11 @@ def _build_devices(runtime_mode: str, log: EventLog, script_inputs: Sequence[str
     if not rospy.core.is_initialized():
         rospy.init_node("robot_speech_agent", anonymous=False)
     speaker = RosSpeaker(log=log)
-    input_source = RosInput(lambda: None, log=log)
+    if os.environ.get("ROBAN_ASR_BACKEND") == "qwen":
+        from qwen_ros_input import QwenRosInput
+        input_source = QwenRosInput(log=log)
+    else:
+        input_source = RosInput(lambda: None, log=log)
     return speaker, input_source
 
 

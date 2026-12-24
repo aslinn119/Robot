@@ -1,5 +1,7 @@
 # robot_speech — A 模块（语音交互）
 
+可选输入：[千问本地识别、机器人接入和回退步骤](qwen/README.md)。默认沿用 ROS 语音输入。
+
 纯 Python 的离线中文意图解析 + AIUI IAT 结果组装。
 **不依赖 ROS**，可在 Windows 上独立运行和测试；ROS 接入留到上机阶段。
 
