@@ -68,7 +68,7 @@ class Stage2Tests(unittest.TestCase):
     def test_geometry_rejection(self):
         detector = StableDetector()
         corners = [np.array([[[0, 0], [10, 0], [10, 10], [0, 10]]], np.float32)]
-        with patch.object(cv2.aruco, 'detectMarkers', return_value=(corners, np.array([[0]]), [])):
+        with patch.object(detector, '_detect_markers', return_value=(corners, np.array([[0]]), [])):
             self.assertEqual(detector.detect(np.ones((30, 30), np.uint8))['reason'], 'marker_too_small')
 
     def test_mock_paths_independent_of_cwd(self):

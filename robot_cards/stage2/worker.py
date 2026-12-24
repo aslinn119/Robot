@@ -66,8 +66,16 @@ class Worker:
         cid = command["command_id"]
         self.pending_results[cid] = (command, terminal)
         request_id = self.result_ids.setdefault(cid, uuid.uuid4().hex)
-        self.client.event("task.result", terminal, command, request_id=request_id)
+        try:
+            receipt = self.client.event("task.result", terminal, command, request_id=request_id)
+        except ProtocolError:
+            if command.get("command_type") == "registration.confirm":
+                print("确认回执尚未送达；保留原结果等待重试，请勿重复操作。", flush=True)
+            raise
         self.pending_results.pop(cid, None)
+        if command.get("command_type") == "registration.confirm":
+            disposition = (receipt or {}).get("disposition", "unknown")
+            print("C已收到私密确认任务回执，处理状态:", disposition, "；等待裁判推进。", flush=True)
 
     def heartbeat_loop(self):
 
@@ -240,6 +248,7 @@ class Worker:
 
             elif kind == "registration.confirm":
 
+                print("等待藏牌玩家在本私密窗口按 Y/N，无需回车。", flush=True)
                 result = self.service.handle_confirm(
                     payload,
                     timeout,
@@ -256,6 +265,13 @@ class Worker:
 
         except Exception:
             return failed("INTERNAL_ERROR")
+
+        if kind == "registration.confirm":
+            if result["ok"]:
+                print("已选择，正在提交裁判……" if result["result"]["confirmed"] else
+                      "已拒绝候选，正在通知裁判重新采集……", flush=True)
+            else:
+                print("本次私密确认未完成:", result["reason"], flush=True)
 
         if result["ok"]:
 

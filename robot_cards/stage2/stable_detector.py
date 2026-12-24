@@ -41,6 +41,10 @@ class StableDetector:
             raise ValueError("卡牌映射不符合统一协议")
 
         # 稳定识别参数
+        self.detector = (
+            cv2.aruco.ArucoDetector(self.aruco_dict, self.parameters)
+            if hasattr(cv2.aruco, "ArucoDetector") else None
+        )
         self.required_frames = required_frames
         self.min_side = min_side
 
@@ -101,21 +105,20 @@ class StableDetector:
             "stable_count": self.count
         }
 
+    def _detect_markers(self, frame):
+        if self.detector is not None:
+            return self.detector.detectMarkers(frame)
+        return cv2.aruco.detectMarkers(frame, self.aruco_dict, parameters=self.parameters)
+
     def detect(self, frame):
 
         if frame is None or frame.size == 0:
             return self.failure("invalid_frame")
 
         # 使用 ArUco 检测图像中的卡牌
-        corners, ids, rejected = (
-            cv2.aruco.detectMarkers(
-                frame,
-                self.aruco_dict,
-                parameters=self.parameters
-            )
-        )
+        corners, ids, rejected = self._detect_markers(frame)
 
-        if ids is None:
+        if ids is None or ids.size == 0:
             return self.failure("no_card")
 
         detected_ids = [

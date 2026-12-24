@@ -48,7 +48,7 @@ python3 robot_cards/stage2/mock_test.py
 python3 robot_cards/stage2/worker.py --mode robot --base-url http://<C电脑局域网IPv4>:8780
 ```
 
-登记确认使用 select 监听终端输入，当前面向 Linux TTY；Windows 下自动测试使用替身验证确认结果和错误映射，未验证原生交互终端。不得公开投屏该终端。
+登记确认需要独立的私密终端，Linux 使用 termios 和 select，Windows 使用 msvcrt。请勿投屏、录屏或重定向输出。
 
 ## 卡牌路径与模拟边界
 
@@ -74,3 +74,12 @@ Windows 私密终端已补输入分支，但真实 Windows/Linux TTY 交互均�
 14 项独立测试通过，不代表真实机器人、C 完整队列或双向玩法完成。
 
 断网导致结果回执不明时，进程内保存结果并重传，不再采集；接单/开工状态不明或 C 重启时保守停止。长期断网、认证冲突或进程退出后需 C 操作员核对并重置，不能承诺崩溃续局。
+
+## 私密确认与回执重试（12 月 10 日联调更新）
+
+1. 先停旧 B worker，保留 C 服务和相机。记录原提交号，备份本机配置。在仓库根目录运行 `python3 robot_cards/stage2/private_confirm.py --demo`，用虚拟牌 7 测试按键。演示不会采集相机或联系裁判。
+2. 藏牌者按 Y 确认，按 N 拒绝并等待裁判安排重新采集。无需回车。回车和无效按键不会确认。每秒在原行更新倒计时，取消或过期后不接受输入。
+3. 按 [实验室指南](LAB_GUIDE.md) 启动一个 B 实例。使用私下配置的有效凭据。出现 MODULE_CONFLICT 时请 C 操作员检查并复位旧实例。
+4. 提交失败时，运行中的 worker 保留原结果和 request_id 等待重试，无需玩家再次选择。收到回执后查看 disposition，登记是否完成以裁判状态为准。
+
+现场需复核 Linux SSH 按键与终端恢复、拒绝后重新采集、取消、超时及断网恢复。回退时先停 B，再恢复原版本的 stage2 并按原配置启动。
